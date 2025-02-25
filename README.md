@@ -7,7 +7,7 @@ Este proyecto consiste en el desarrollo de una solución de telecomunicaciones p
 - Lenguaje: C
 - Servidores: Linux
 - Base de Datos: MariaDB
-- Comunicación: Protocolo orientado a conexión
+- Comunicación: Protocolo UART mediante LoRA
 
 ## Autores
 - Maickol A. Fernández Obando

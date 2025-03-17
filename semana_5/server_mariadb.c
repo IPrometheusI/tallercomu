@@ -16,10 +16,11 @@
 #define MAX_CLIENTES    10        // Máximo de clientes simultáneos
 
 /* Datos de acceso a MariaDB */
-const char *DB_HOST = "172.24.117.130";
+const char *DB_HOST = "172.24.75.154";
 const char *DB_USER = "yerbisvm";
 const char *DB_PASS = "covid";
 const char *DB_NAME = "tallercomu";
+
 
 
 /* Estructura para manejar clientes en hilos */
@@ -27,6 +28,100 @@ typedef struct {
     int client_fd;
     struct sockaddr_in client_addr;
 } client_info_t;
+
+int salida = 0;
+pthread_t recv_thread[15], send_thread[15];
+int client_array[3] = {};
+int ocupaciones[3] = {0, 0, 0};
+
+// Hilo para recibir mensajes del servidor
+void *recibir_mensajes(void *arg) {
+    int sockfd = *(int *)arg;
+    char buffer[BUFFER_SIZE];
+    while (1) {
+        memset(buffer, 0, BUFFER_SIZE);
+        int bytes_received = recv(sockfd, buffer, BUFFER_SIZE, MSG_DONTWAIT);
+        if (bytes_received > 0) {
+            
+            char dest[3] = {buffer[0], buffer[1], '\0'};
+            if (strcmp(dest, "A_") == 0){
+                send(client_array[0], buffer + 2, strlen(buffer), MSG_DONTWAIT);  
+            }
+            else if (strcmp(dest, "B_") == 0){
+            
+                send(client_array[1], buffer + 2, strlen(buffer), MSG_DONTWAIT);  
+            }
+            else if (strcmp(dest, "C_") == 0){
+            
+                send(client_array[2], buffer + 2, strlen(buffer), MSG_DONTWAIT);  
+            }
+            else {
+                printf("\nRecibido desde cliente %d: %s", sockfd, buffer);
+                printf("Enviar: ");
+                fflush(stdout);
+            }
+        }
+        if (strncmp(buffer, "exit", 4) == 0) {
+            printf("\nCliente desconectado...\n");
+            salida = 1;
+            //printf("cliente_array: %d , %d , %d \n", client_array[0], client_array[1], client_array[2]);
+            for (int i = 0; i <= 2; i++){ 
+      
+                if (ocupaciones[i] == sockfd){
+                    ocupaciones[i] = 0;
+                    client_array[i] = 0;
+                }
+            }
+            pthread_cancel(send_thread[sockfd - 3]);
+            break;
+        }
+        if (strncmp(buffer, "menu", 4) == 0) {
+            printf("\nCliente vuelve al menu...\n");
+            salida = 2;
+            pthread_cancel(send_thread[sockfd - 3]);
+            break;
+        }
+    }
+    pthread_exit(NULL);
+}
+
+
+// Hilo para enviar mensajes al servidor
+void *enviar_mensajes(void *arg) {
+    int sockfd = *(int *)arg;
+    char buffer[BUFFER_SIZE];
+    while (1) {
+        printf("Enviar: ");
+        fgets(buffer, BUFFER_SIZE, stdin);
+        
+        char dest[3] = {buffer[0], buffer[1], '\0'};
+            if (strcmp(dest, "A_") == 0){
+                send(client_array[0], buffer + 2, strlen(buffer), MSG_DONTWAIT);  
+            }
+            else if (strcmp(dest, "B_") == 0){
+            
+                send(client_array[1], buffer + 2, strlen(buffer), MSG_DONTWAIT);  
+            }
+            else if (strcmp(dest, "C_") == 0){
+            
+                send(client_array[2], buffer + 2, strlen(buffer), MSG_DONTWAIT);  
+            }
+            else {
+                send(sockfd, buffer, strlen(buffer), MSG_DONTWAIT);
+                printf("Enviar: ");
+            }
+        
+        
+        if (strncmp(buffer, "exit", 4) == 0) {
+            printf("Cerrando conexión...\n");
+            salida = 1;
+            pthread_cancel(recv_thread[sockfd - 3]);
+            break;
+        }
+    }
+    pthread_exit(NULL);
+}
+
 
 
 /* Función para ejecutar consultas en MariaDB */
@@ -73,17 +168,65 @@ void ejecutar_consulta(MYSQL *conn, int client_fd, const char *consulta) {
     }
 }
 
+
+void iniciar_chat(int sockfd) {
+    
+    salida = 0;
+    pthread_create(&recv_thread[sockfd - 3], NULL, recibir_mensajes, &sockfd);
+    pthread_create(&send_thread[sockfd - 3], NULL, enviar_mensajes, &sockfd);
+    
+    //pthread_cancel(recv_thread);
+    //pthread_cancel(send_thread);
+    
+    pthread_join(recv_thread[sockfd - 3], NULL);
+    pthread_join(send_thread[sockfd - 3], NULL);
+    
+    //pthread_detach(recv_thread);
+    //pthread_detach(send_thread);
+    
+    
+
+}
+
+
+
 void *manejar_cliente(void *arg) {
+    pthread_t recv_thread, send_thread;
     client_info_t *client_info = (client_info_t *)arg;
     int client_fd = client_info->client_fd;
     struct sockaddr_in client_addr = client_info->client_addr;
     char buffer[BUFFER_SIZE];
 
-    printf("Cliente conectado desde %s:%d\n", inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
-
+    printf("\nCliente conectado desde %s:%d\n", inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
+    printf("Enviar: ");
+    
+    //Configurar banderas de conexión individuales
+    
+    /*if (ocupaciones[(client_fd - 4) % 3] == 0){
+        client_array[(client_fd - 4) % 3] = client_fd;
+        ocupaciones[(client_fd - 4) % 3] = client_fd;
+        
+    }*/
+    if (ocupaciones[0] == 0){
+        client_array[0] = client_fd;
+        ocupaciones[0] = client_fd;
+        
+    }else if (ocupaciones[1] == 0){
+        client_array[1] = client_fd;
+        ocupaciones[1] = client_fd;
+      
+    }else if (ocupaciones[2] == 0){
+        client_array[2] = client_fd;
+        ocupaciones[2] = client_fd;
+        
+    }
+  
+    //printf("cliente_array: %d , %d , %d\n", client_array[0], client_array[1], client_array[2]);
+    //printf("ocupaciones: %d , %d , %d\n", ocupaciones[0], ocupaciones[1], ocupaciones[2]);
 
 menu:
-
+  
+    salida = 0;
     while (1) {
         memset(buffer, 0, BUFFER_SIZE);
         ssize_t read_bytes = recv(client_fd, buffer, BUFFER_SIZE - 1, 0);
@@ -99,15 +242,12 @@ menu:
         }
         
         buffer[read_bytes] = '\0';
-        printf("Modo configurado %s\n", buffer);
         
         if (strcasecmp(buffer, "1") == 0) {
-            printf("Modo de chat activado.\n");
             goto chat;
         }
         
         if (strcasecmp(buffer, "2") == 0) {
-            printf("Acceso a SQL activado.\n");
             goto SQL;
         }
     }
@@ -154,11 +294,23 @@ SQL:
 
     
 
-
 chat:
-    
+    printf("Modo de chat activado para el cliente %d\n", client_fd);
+    iniciar_chat(client_fd);
   
+    // Revisar `salida` y actuar en consecuencia
+    if (salida == 2) {
+        printf("\nRegresando al menú...\n");
+        goto menu;
+    }
     
+    printf("%d", salida);
+    if (salida == 1) {
+        printf("\nCerrando conexión con el cliente...\n");
+        goto close;
+    }
+
+ 
 close:
 
     // 🔴 CERRAR CONEXIÓN SOLO PARA ESTE CLIENTE 🔴
@@ -201,7 +353,7 @@ int main() {
         return 1;
     }
 
-    printf("Servidor MariaDB escuchando en %s:%d...\n", SERVER_IP, PORT);
+    printf("Servidor escuchando en %s:%d...\n", SERVER_IP, PORT);
 
     while (1) {
         int client_fd = accept(server_fd, (struct sockaddr *)&client_addr, &client_addr_len);

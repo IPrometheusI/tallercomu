@@ -22,6 +22,7 @@ const char *DB_PASS = "covid";
 const char *DB_NAME = "tallercomu";
 
 
+#define Numero_clientes 3
 
 /* Estructura para manejar clientes en hilos */
 typedef struct {
@@ -31,8 +32,8 @@ typedef struct {
 
 int salida = 0;
 pthread_t recv_thread[15], send_thread[15];
-int client_array[3] = {};
-int ocupaciones[3] = {0, 0, 0};
+int client_array[Numero_clientes] = {};
+int ocupaciones[Numero_clientes] = {0, 0, 0};
 
 // Hilo para recibir mensajes del servidor
 void *recibir_mensajes(void *arg) {
@@ -65,7 +66,7 @@ void *recibir_mensajes(void *arg) {
             printf("\nCliente desconectado...\n");
             salida = 1;
             //printf("cliente_array: %d , %d , %d \n", client_array[0], client_array[1], client_array[2]);
-            for (int i = 0; i <= 2; i++){ 
+            for (int i = 0; i <= Numero_clientes - 1; i++){ 
       
                 if (ocupaciones[i] == sockfd){
                     ocupaciones[i] = 0;
@@ -107,8 +108,11 @@ void *enviar_mensajes(void *arg) {
                 send(client_array[2], buffer + 2, strlen(buffer), MSG_DONTWAIT);  
             }
             else {
-                send(sockfd, buffer, strlen(buffer), MSG_DONTWAIT);
-                printf("Enviar: ");
+                for (int i = 0; i<=Numero_clientes - 1; i++){
+                    if (client_array[i] != 0){
+                        send(client_array[i], buffer, strlen(buffer), MSG_DONTWAIT);
+                    }
+                }
             }
         
         
@@ -295,7 +299,7 @@ SQL:
     
 
 chat:
-    printf("Modo de chat activado para el cliente %d\n", client_fd);
+    printf("\nModo de chat activado para el cliente %d\n", client_fd);
     iniciar_chat(client_fd);
   
     // Revisar `salida` y actuar en consecuencia
@@ -303,8 +307,7 @@ chat:
         printf("\nRegresando al menú...\n");
         goto menu;
     }
-    
-    printf("%d", salida);
+
     if (salida == 1) {
         printf("\nCerrando conexión con el cliente...\n");
         goto close;

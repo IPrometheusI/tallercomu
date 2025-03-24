@@ -1,5 +1,5 @@
 /*************************************
- * cliente_mariadb.c - Cliente TCP para MariaDB (mejorado)
+ * cliente_mariadb.c - Cliente TCP para chat y envío de TIFF
  *************************************/
 
 #include <stdio.h>
@@ -8,29 +8,153 @@
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <pthread.h>
-
+#include <ctype.h>
 
 #define SERVER_IP   "172.24.75.154"  // IP del servidor
+//#define SERVER_IP   "192.168.16.203"  // IP del servidor
 #define SERVER_PORT 8080
-#define BUFFER_SIZE 4096  // Aumentado para manejar respuestas largas
-#define COLUMN_WIDTH 20    // Tamaño fijo de columna para formatear salida
+#define BUFFER_SIZE 4096
+#define COLUMN_WIDTH 20
 
 int sockfd;
 int salida = 0;
 pthread_t recv_thread, send_thread;
 
+/* --------------------------------------------------------------------------
+   1) Funciones de manejo de imagen TIFF en el CLIENTE
+   -------------------------------------------------------------------------- */
+
+static void imprimirBytesEnHex(const unsigned char *buffer, long tamano, int maxBytes) {
+    long limite = (tamano < maxBytes) ? tamano : maxBytes;
+    for (long i = 0; i < limite; i++) {
+        printf("%02X ", buffer[i]);
+    }
+    if (tamano > maxBytes) {
+        printf("... (y %ld bytes más)", tamano - maxBytes);
+    }
+    printf("\n");
+}
+
+// Leer la imagen de disco a un buffer
+unsigned char *convertirImagenABuffer(const char *ruta, long *tamano) {
+    printf("[convertirImagenABuffer] Abriendo archivo: %s\n", ruta);
+
+    FILE *fp = fopen(ruta, "rb");
+    if (!fp) {
+        perror("[convertirImagenABuffer] Error abriendo la imagen");
+        return NULL;
+    }
+    fseek(fp, 0, SEEK_END);
+    long size = ftell(fp);
+    rewind(fp);
+    printf("[convertirImagenABuffer] El tamaño del archivo es: %ld bytes\n", size);
+
+    unsigned char *buffer = (unsigned char *)malloc(size);
+    if (!buffer) {
+        fprintf(stderr, "[convertirImagenABuffer] No hay memoria para %ld bytes\n", size);
+        fclose(fp);
+        return NULL;
+    }
+
+    size_t bytesLeidos = fread(buffer, 1, size, fp);
+    fclose(fp);
+
+    if (bytesLeidos < (size_t)size) {
+        fprintf(stderr, "[convertirImagenABuffer] No se leyeron todos los bytes.\n");
+        free(buffer);
+        return NULL;
+    }
+
+    // Mostrar un vistazo en hex
+    printf("[convertirImagenABuffer] Se leyeron %ld bytes\n", size);
+    imprimirBytesEnHex(buffer, size, 16);
+
+    *tamano = size;
+    return buffer;
+}
+
+// Guardar y mostrar la imagen en Ubuntu
+void mostrarImagenDesdeBuffer(const char *nombreSalida,
+                              const unsigned char *buffer,
+                              long tamano) {
+    printf("[mostrarImagenDesdeBuffer] Recibimos %ld bytes\n", tamano);
+    FILE *fp = fopen(nombreSalida, "wb");
+    if (!fp) {
+        perror("Error creando archivo de salida");
+        return;
+    }
+    size_t written = fwrite(buffer, 1, tamano, fp);
+    fclose(fp);
+
+    if (written < (size_t)tamano) {
+        printf("No se escribieron todos los bytes en %s\n", nombreSalida);
+        return;
+    }
+    printf("Archivo '%s' creado.\n", nombreSalida);
+
+    // Abrir con visor del sistema
+    char comando[256];
+    snprintf(comando, sizeof(comando), "xdg-open %s", nombreSalida);
+    system(comando);
+}
+
+/* --------------------------------------------------------------------------
+   2) Lógica de chat + envío de TIFF
+   -------------------------------------------------------------------------- */
+
 // Hilo para recibir mensajes del servidor
 void *recibir_mensajes(void *arg) {
     int sockfd = *(int *)arg;
     char buffer[BUFFER_SIZE];
+
     while (1) {
         memset(buffer, 0, BUFFER_SIZE);
         int bytes_received = recv(sockfd, buffer, BUFFER_SIZE, MSG_DONTWAIT);
         if (bytes_received > 0) {
+            // 1) Revisar si es cabecera TIFF_INCOMING
+            //    Formato: "TIFF_INCOMING <size> <filename>\n"
+            if (strncmp(buffer, "TIFF_INCOMING", 13) == 0) {
+                long size;
+                char fileName[128];
+                int n = sscanf(buffer, "TIFF_INCOMING %ld %127s", &size, fileName);
+                if (n == 2) {
+                    printf("\nEl servidor indica que vienen %ld bytes de TIFF (%s)\n", size, fileName);
+                    unsigned char *img_buffer = malloc(size);
+                    if (!img_buffer) {
+                        printf("No hay memoria para %ld bytes\n", size);
+                        continue;
+                    }
+
+                    long recibidos = 0;
+                    while (recibidos < size) {
+                        ssize_t r = recv(sockfd, img_buffer + recibidos, size - recibidos, 0);
+                        if (r <= 0) {
+                            printf("Error al recibir la imagen\n");
+                            free(img_buffer);
+                            break;
+                        }
+                        recibidos += r;
+                    }
+                    if (recibidos == size) {
+                        // Reconstruir
+                        char nombreSalida[256];
+                        snprintf(nombreSalida, sizeof(nombreSalida), "recibida_%s", fileName);
+                        mostrarImagenDesdeBuffer(nombreSalida, img_buffer, size);
+                    }
+                    free(img_buffer);
+                }
+                printf("Enviar: ");
+                fflush(stdout);
+                continue;
+            }
+
+            // 2) Mensaje normal (texto)
             printf("\nRecibido: %s", buffer);
             printf("Enviar: ");
             fflush(stdout);
         }
+
+        // Manejo de desconexión
         if (strncmp(buffer, "exit", 4) == 0) {
             printf("\nServidor desconectado. Cerrando conexión\n");
             salida = 1;
@@ -45,10 +169,60 @@ void *recibir_mensajes(void *arg) {
 void *enviar_mensajes(void *arg) {
     int sockfd = *(int *)arg;
     char buffer[BUFFER_SIZE];
+
     while (salida == 0) {
         printf("Enviar: ");
-        fgets(buffer, BUFFER_SIZE, stdin);
+        if (!fgets(buffer, BUFFER_SIZE, stdin)) {
+            // EOF
+            break;
+        }
+
+        // 1) Comando "send_tiff <dest> <archivo>"
+        //    Ej: "send_tiff A 1.tiff"
+        if (strncmp(buffer, "send_tiff", 9) == 0) {
+            buffer[strcspn(buffer, "\n")] = '\0'; // quitar \n
+            char dest;
+            char archivo[128];
+            // parse: send_tiff <dest> <archivo>
+            // Por ejemplo: "send_tiff A 1.tiff"
+            int n = sscanf(buffer, "send_tiff %c %127s", &dest, archivo);
+            if (n == 2) {
+                // Leer la imagen local
+                long tamano = 0;
+                unsigned char *img_buffer = convertirImagenABuffer(archivo, &tamano);
+                if (!img_buffer) {
+                    printf("No se pudo leer el archivo %s\n", archivo);
+                    continue;
+                }
+                // Enviar cabecera: "TIFF_INCOMING <dest> <size> <filename>\n"
+                char header[256];
+                snprintf(header, sizeof(header),
+                         "TIFF_INCOMING %c %ld %s\n", dest, tamano, archivo);
+                send(sockfd, header, strlen(header), 0);
+
+                // Enviar bytes
+                long enviados = 0;
+                while (enviados < tamano) {
+                    ssize_t sret = send(sockfd, img_buffer + enviados, tamano - enviados, 0);
+                    if (sret <= 0) {
+                        printf("Error enviando la imagen\n");
+                        break;
+                    }
+                    enviados += sret;
+                }
+                free(img_buffer);
+                printf("Imagen '%s' enviada (%ld bytes) con destino %c\n", archivo, enviados, dest);
+                continue;
+            } else {
+                printf("Uso: send_tiff <dest> <archivo>\n");
+                continue;
+            }
+        }
+
+        // 2) Mensaje normal
         send(sockfd, buffer, strlen(buffer), MSG_DONTWAIT);
+
+        // 3) Chequear 'exit'
         if (strncmp(buffer, "exit", 4) == 0) {
             printf("Cerrando conexión...\n");
             salida = 1;
@@ -56,7 +230,7 @@ void *enviar_mensajes(void *arg) {
             break;
         }
         if (strncmp(buffer, "menu", 4) == 0) {
-            printf("Volviendo a menu...\n");
+            printf("Volviendo al menú...\n");
             salida = 2;
             pthread_cancel(recv_thread);
             break;
@@ -68,22 +242,16 @@ void *enviar_mensajes(void *arg) {
 // Función para manejar el chat
 void iniciar_chat(int sockfd) {
     salida = 0;
-    
     pthread_create(&recv_thread, NULL, recibir_mensajes, &sockfd);
     pthread_create(&send_thread, NULL, enviar_mensajes, &sockfd);
 
     pthread_join(recv_thread, NULL);
     pthread_join(send_thread, NULL);
-    
 }
 
-
-
 int main() {
-
     struct sockaddr_in server_addr;
     char buffer[BUFFER_SIZE];
-    pthread_t recv_thread, send_thread;
 
     // 1. Crear socket TCP
     sockfd = socket(AF_INET, SOCK_STREAM, 0);
@@ -111,133 +279,85 @@ int main() {
     }
 
     printf("Conectado al servidor en %s:%d\n", SERVER_IP, SERVER_PORT);
-    //printf("Escribe una consulta SQL o 'exit' para terminar.\n");
-    
+
 menu:
-        
-    //Imprimir menu
-    while (1){
-            
-        //Leer comando desde stdin 
+    while (1) {
         printf("-- Escriba 1 para habilitar chat\n");
         printf("> ");
         fflush(stdout);
-            
+
         if (!fgets(buffer, BUFFER_SIZE, stdin)) {
             break;
         }
-        // Quitar salto de línea
         buffer[strcspn(buffer, "\n")] = '\0';
 
-        // Comando de salida
         if (strcasecmp(buffer, "exit") == 0) {
             send(sockfd, buffer, strlen(buffer), 0);
             goto finish;
         }
-        // Comando de chat 
         if (strcasecmp(buffer, "1") == 0) {
             send(sockfd, buffer, strlen(buffer), 0);
             goto selection;
         }
     }
-    
-    
-selection: 
-     
-    while (1){
-            
-        //Leer comando desde stdin 
-        printf("Elija el ID de su cliente:\n");
-        printf("A\n");
-        printf("B\n");
-        printf("C\n");
-        printf("> ");
+
+selection:
+    while (1) {
+        printf("Elija el ID de su cliente:\nA\nB\nC\n> ");
         fflush(stdout);
-            
+
         if (!fgets(buffer, BUFFER_SIZE, stdin)) {
             break;
         }
-        // Quitar salto de línea
         buffer[strcspn(buffer, "\n")] = '\0';
 
-        // Comando de salida
         if (strcasecmp(buffer, "exit") == 0) {
-            // Enviar consulta al servidor
-            if (send(sockfd, buffer, strlen(buffer), 0) < 0) {
-                perror("Error al enviar datos");
-                break;
-            }
+            send(sockfd, buffer, strlen(buffer), 0);
             goto finish;
         }
-        // Comando de chat 
-        if ((strcasecmp(buffer, "A") == 0) || (strcasecmp(buffer, "B") == 0) || (strcasecmp(buffer, "C") == 0)) {
-            // Enviar confirmacion para habilitar chat
-            if (send(sockfd, buffer, strlen(buffer), 0) < 0) {
-                perror("Error al enviar datos");
-                break;
-            }
+        if ((strcasecmp(buffer, "A") == 0) ||
+            (strcasecmp(buffer, "B") == 0) ||
+            (strcasecmp(buffer, "C") == 0)) {
+            send(sockfd, buffer, strlen(buffer), 0);
             goto destiny;
         }
-        
     }
 
-
 destiny:
-
-    while (1){
-            
-        //Leer comando desde stdin 
-        printf("Elija el destino de sus mensajes:\n");
-        printf("A\n");
-        printf("B\n");
-        printf("C\n");
-        printf("> ");
+    while (1) {
+        printf("Elija el destino de sus mensajes:\nA\nB\nC\n> ");
         fflush(stdout);
-            
+
         if (!fgets(buffer, BUFFER_SIZE, stdin)) {
             break;
         }
-        // Quitar salto de línea
         buffer[strcspn(buffer, "\n")] = '\0';
 
-        // Comando de salida
         if (strcasecmp(buffer, "exit") == 0) {
-            // Enviar consulta al servidor
-            if (send(sockfd, buffer, strlen(buffer), 0) < 0) {
-                perror("Error al enviar datos");
-                break;
-            }
+            send(sockfd, buffer, strlen(buffer), 0);
             goto finish;
         }
-        // Comando de chat 
-        if ((strcasecmp(buffer, "A") == 0) || (strcasecmp(buffer, "B") == 0) || (strcasecmp(buffer, "C") == 0)) {
-            // Enviar confirmacion para habilitar chat
-            if (send(sockfd, buffer, strlen(buffer), 0) < 0) {
-                perror("Error al enviar datos");
-                break;
-            }
+        if ((strcasecmp(buffer, "A") == 0) ||
+            (strcasecmp(buffer, "B") == 0) ||
+            (strcasecmp(buffer, "C") == 0)) {
+            send(sockfd, buffer, strlen(buffer), 0);
             goto chat;
         }
-        
     }
 
-
 chat:
-       
     iniciar_chat(sockfd);
-    
-    if (salida == 1){
+
+    if (salida == 1) {
         salida = 0;
         goto finish;
-    } 
-    if (salida == 2){
+    }
+    if (salida == 2) {
         salida = 0;
         goto menu;
     }
-    
-    
-finish:
 
+finish:
     close(sockfd);
     return 0;
 }

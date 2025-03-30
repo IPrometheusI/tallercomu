@@ -11,9 +11,10 @@
 
 
 
-char req_conn[] = "encodedtestrcv";
+const char *req_conn = "encodedtestrcv";
+const char *comando_at = "AT+SEND=2,14,encodedtestrcv";  // Comando AT con la dirección 1, longitud fija 17, y el mensaje
 int ack_conn = 0;
-int try = 3;
+int try = 10;
 
 /**
  * Función para configurar el puerto serie en modo 8N1 (8 bits de datos, sin paridad, 1 bit de parada)
@@ -88,7 +89,7 @@ int enviar_comando_at(int fd, const char *cmd) {
 
     tcdrain(fd);  // Esperar a que se transmita
 
-    printf("Enviando comando: %s", buffer);
+    //printf("Enviando comando: %s", buffer);
 
     // Leer la respuesta del módulo
     memset(resp_buffer, 0, sizeof(resp_buffer));
@@ -149,10 +150,26 @@ void leer_serial_no_bloqueante(int fd) {
 
     if (n > 0) {
         buf[n] = '\0';
-        printf("[RX] Datos recibidos: %s\n", buf);
+        //printf("[RX] Datos recibidos: %s\n", buf);
         fflush(stdout);
+
+        // Usar sscanf para extraer la palabra entre comas
+        char palabra[256];
+        int direccion, longitud, otro_valor1, otro_valor2;
+
+        // El formato esperado es: +RCV=<direccion>,<longitud>,<palabra>,<otro_valor1>,<otro_valor2>
+        if (sscanf(buf, "+RCV=%d,%d,%255[^,],%d,%d", &direccion, &longitud, palabra, &otro_valor1, &otro_valor2) == 5) {
+
+            if(strcmp(palabra, req_conn) == 0){
+                ack_conn = 1;
+            }
+            printf("[RX] Mensaje Recibido: %s\n", palabra);
+        } else {
+            printf("No se pudo extraer la palabra correctamente.\n");
+        }
     }
 }
+
 
 int main(int argc, char *argv[]) {
     // Dispositivo del puerto serie, por defecto es /dev/ttyUSB0
@@ -238,28 +255,31 @@ int main(int argc, char *argv[]) {
         tv.tv_sec = 0;
         tv.tv_usec = 100000; // Esperar 100 ms
 
+     
+
         while(!ack_conn){
 
 
             if (try!=0){
-            enviar_comando_at(fd, req_conn);
+                enviar_comando_at(fd, comando_at);
+                sleep(5);
+                leer_serial_no_bloqueante(fd); //Esta funcion es la que va cambiar el ack_conn si recibe conexion del otro lora
+                try -= 1;
 
-
-
-            delay(2000);
-
-            try -= 1;
-
+                if(ack_conn == 1){
+                    printf("Se logro establecer conexion con la otra LoRa PI :3\n");
+                    break;
+                }
             }
 
             else{
 
                 printf("No se pudo establecer conexion con la Lora\n");
-                exit(-1);
-
+                exit(1);
             }
 
         }
+
 
         int rv = select(STDIN_FILENO + 1, &readfds, NULL, NULL, &tv);
         if (rv > 0 && FD_ISSET(STDIN_FILENO, &readfds)) {

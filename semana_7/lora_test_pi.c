@@ -1,3 +1,8 @@
+/**********************************************************
+ * lora_test_pi.c
+ *  - Usa Packet (máx 230 payload) + CRC16 + HEX decoding
+ *  - Raspberry Pi side (ADDRESS=2)
+ **********************************************************/
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,316 +13,310 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
+#include "packet.h"
+#include "utils.h"
 
-const char *req_conn = "encodedtestrcv";
-const char *comando_at = "AT+SEND=1,14,encodedtestrcv";  // Comando AT con la dirección 1, longitud fija 17, y el mensaje
-int ack_conn = 0;
-int try = 10;
+static const char *MSG_REQ_CONN = "REQ_CONN";
+static const char *MSG_ACK_CONN = "ACK_CONN";
 
+static const int MY_ADDRESS     = 2;
+static const int DEST_ADDRESS   = 1;
 
+static int conexion_establecida = 0;
 
+// Para reconstruir archivos grandes:
+static uint8_t g_file_buffer[1024 * 1024]; // 1 MB
+static size_t  g_file_offset  = 0;
+static uint16_t g_total_packets_expected = 0;
+static uint16_t g_packets_received = 0;
 
-/**
- * Función auxiliar para configurar el puerto serie en modo 8N1, sin control de flujo,
- * con velocidad de transmisión 'baud' (por ejemplo, 115200), y configurado para ser bloqueante.
- */
+// --------------------------------------------------------------------------
 int configurar_puerto_serie(int fd, speed_t baud) {
     struct termios tty;
     memset(&tty, 0, sizeof(tty));
 
-    // Obtener la configuración actual del puerto serie
     if (tcgetattr(fd, &tty) != 0) {
         perror("Error al obtener configuración del puerto");
         return -1;
     }
 
-    // Configurar la velocidad de transmisión (baudios) para entrada y salida
     cfsetospeed(&tty, baud);
     cfsetispeed(&tty, baud);
 
-    // Activar la recepción y configurar el modo local
     tty.c_cflag |= (CLOCAL | CREAD);
-
-    // Configurar el puerto en modo 8N1: 8 bits de datos, sin paridad, 1 bit de parada
     tty.c_cflag &= ~CSIZE;
-    tty.c_cflag |= CS8;          // 8 bits de datos
-    tty.c_cflag &= ~PARENB;      // Sin paridad
-    tty.c_cflag &= ~CSTOPB;      // 1 bit de parada
-
-    // Desactivar control de flujo por hardware
+    tty.c_cflag |= CS8;
+    tty.c_cflag &= ~PARENB;
+    tty.c_cflag &= ~CSTOPB;
     tty.c_cflag &= ~CRTSCTS;
 
-    // Deshabilitar el modo canónico (no se procesan señales ni se hace eco)
     tty.c_lflag &= ~(ICANON | ECHO | ECHOE | ISIG);
-
-    // Desactivar el control de flujo por software (IXON, IXOFF, IXANY)
     tty.c_iflag &= ~(IXON | IXOFF | IXANY);
-
-    // Deshabilitar procesamiento especial de salida
     tty.c_oflag &= ~OPOST;
 
-    // Establecer tiempos de lectura: bloqueante hasta recibir al menos 1 byte
     tty.c_cc[VMIN]  = 1;
     tty.c_cc[VTIME] = 0;
 
-    // Aplicar los cambios de configuración
     if (tcsetattr(fd, TCSANOW, &tty) != 0) {
         perror("Error al configurar el puerto");
         return -1;
     }
-
     return 0;
 }
 
-/**
- * Función para enviar un comando AT y esperar una respuesta.
- * La función verifica si la respuesta es OK o ERROR.
- */
+// --------------------------------------------------------------------------
 int enviar_comando_at(int fd, const char *cmd) {
     char buffer[256];
     char resp_buffer[256];
     snprintf(buffer, sizeof(buffer), "%s\r\n", cmd);
 
-    // Limpiar datos pendientes en el puerto antes de enviar el comando
     tcflush(fd, TCIOFLUSH);
 
-    // Enviar el comando AT
     int bytes_escritos = write(fd, buffer, strlen(buffer));
     if (bytes_escritos < 0) {
         perror("Error al escribir en el puerto");
         return -1;
     }
+    tcdrain(fd);
 
-    tcdrain(fd);  // Esperar a que todos los datos se transmitan
-
-    //printf("Enviando comando: %s", buffer);
-
-    // Leer la respuesta del módulo con un tiempo de espera (timeout)
     memset(resp_buffer, 0, sizeof(resp_buffer));
     int total_bytes = 0;
-    int max_intentos = 10; // Tiempo total de espera de 1 segundo (10 intentos de 100ms)
+    int max_intentos_lectura = 10;
 
-    for (int i = 0; i < max_intentos; i++) {
-        // Cambiar temporalmente el puerto a modo no bloqueante para leer datos
+    for (int i = 0; i < max_intentos_lectura; i++) {
         int flags = fcntl(fd, F_GETFL, 0);
         fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 
-        // Leer datos del puerto serie
-        int n = read(fd, resp_buffer + total_bytes, sizeof(resp_buffer) - total_bytes - 1);
-
-        // Restaurar los flags originales del puerto
+        int n = read(fd, resp_buffer + total_bytes,
+                     sizeof(resp_buffer) - total_bytes - 1);
         fcntl(fd, F_SETFL, flags);
 
         if (n > 0) {
             total_bytes += n;
             resp_buffer[total_bytes] = '\0';
-
-            // Si la respuesta contiene OK o ERROR, terminamos la lectura
             if (strstr(resp_buffer, "+OK") || strstr(resp_buffer, "+ERROR")) {
                 break;
             }
         }
-
-        usleep(100000); // Esperar 100ms antes de intentar leer nuevamente
+        usleep(100000);
     }
 
     if (total_bytes > 0) {
-        printf("Respuesta recibida: %s\n", resp_buffer);
-
         if (strstr(resp_buffer, "+ERROR")) {
             return -1;
         }
         return 0;
     }
-
-    printf("No se recibió respuesta del módulo\n");
     return -1;
 }
 
-/**
- * Función para leer datos del puerto serie de manera no bloqueante e imprimirlos si se reciben.
- */
+// --------------------------------------------------------------------------
+// Una vez parseado un Packet OK, lo agregamos a g_file_buffer y cuando sea
+// el último (ID=total_packets), lo guardamos a 'recibido.bin'.
+static void procesar_paquete(const Packet *pkt) {
+    if (pkt->packet_id == 1) {
+        // Es el primer paquete de la nueva transferencia
+        g_file_offset = 0;
+        g_total_packets_expected = pkt->total_packets;
+        g_packets_received = 0;
+        memset(g_file_buffer, 0, sizeof(g_file_buffer));
+        printf("[RX] Nuevo archivo => total_packets=%d\n", pkt->total_packets);
+    }
+
+    // Insertar payload
+    if (g_file_offset + pkt->payload_size <= sizeof(g_file_buffer)) {
+        memcpy(g_file_buffer + g_file_offset, pkt->payload, pkt->payload_size);
+        g_file_offset += pkt->payload_size;
+        g_packets_received++;
+    } else {
+        printf("[RX] Error: buffer overflow, archivo demasiado grande.\n");
+        return;
+    }
+
+    // Si es el último paquete, guardamos a disco
+    if (pkt->packet_id == pkt->total_packets) {
+        printf("[RX] Último paquete %d/%d. Guardando a 'recibido.bin'...\n",
+               pkt->packet_id, pkt->total_packets);
+        if (write_buffer_to_file("recibido.bin", g_file_buffer, g_file_offset) == 0) {
+            printf("[RX] Archivo 'recibido.bin' guardado (%zu bytes)\n", g_file_offset);
+        } else {
+            printf("[RX] Error al escribir 'recibido.bin'\n");
+        }
+    } else {
+        printf("[RX] Paquete %d/%d OK, offset=%zu\n",
+               pkt->packet_id, pkt->total_packets, g_file_offset);
+    }
+}
+
+// --------------------------------------------------------------------------
+static void procesar_paquete_binario(const uint8_t *raw, size_t raw_len) {
+    Packet pkt;
+    if (parse_packet(raw, raw_len, &pkt) == 0) {
+        procesar_paquete(&pkt);
+    } else {
+        printf("[RX] Error: paquete inválido (CRC o formato)\n");
+    }
+}
+
+// --------------------------------------------------------------------------
+// Maneja una línea de "+RCV=" para ver si es REQ_CONN/ACK_CONN o un block hex
+void manejar_renglon_rcv(const char *line, int fd) {
+    // +RCV=<dir>,<len>,<data>...
+    int direccion = 0;
+    int longitud  = 0;
+    if (sscanf(line, "+RCV=%d,%d,", &direccion, &longitud) != 2) {
+        return;
+    }
+
+    // Ubicar donde empieza la data
+    const char *p = strchr(line, ','); // 1a coma
+    if (!p) return;
+    p = strchr(p+1, ','); // 2a coma
+    if (!p) return;
+    p++; // data
+
+    char temp[2048];
+    if (longitud >= (int)sizeof(temp)) {
+        printf("[RX] Error: longitud muy grande.\n");
+        return;
+    }
+    memcpy(temp, p, longitud);
+    temp[longitud] = '\0';
+
+    // Detectar REQ_CONN
+    if (strcmp(temp, MSG_REQ_CONN) == 0) {
+        if (!conexion_establecida) {
+            conexion_establecida = 1;
+            printf("[RX] Llego REQ_CONN, enviando ACK_CONN...\n");
+            char cmd[300];
+            snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%ld,%s",
+                     DEST_ADDRESS, strlen(MSG_ACK_CONN), MSG_ACK_CONN);
+            enviar_comando_at(fd, cmd);
+        }
+        return;
+    }
+    // Detectar ACK_CONN
+    if (strcmp(temp, MSG_ACK_CONN) == 0) {
+        conexion_establecida = 1;
+        printf("[RX] Llego ACK_CONN\n");
+        return;
+    }
+
+    // Caso contrario, asumimos 'temp' es un string hex
+    static uint8_t bin_buf[1024];
+    int bin_len = hex_to_bin(temp, bin_buf, sizeof(bin_buf));
+    if (bin_len < 0) {
+        printf("[RX] Error al decodificar hex.\n");
+        return;
+    }
+
+    // Parseamos
+    procesar_paquete_binario(bin_buf, bin_len);
+}
+
+// --------------------------------------------------------------------------
 void leer_serial_no_bloqueante(int fd) {
-    char buf[256];
+    char buf[1024];
     memset(buf, 0, sizeof(buf));
 
-    // Configurar el puerto en modo no bloqueante para la lectura
     int flags = fcntl(fd, F_GETFL, 0);
     fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 
     int n = read(fd, buf, sizeof(buf) - 1);
-
-    // Restaurar los flags originales
     fcntl(fd, F_SETFL, flags);
 
     if (n > 0) {
         buf[n] = '\0';
-        //printf("[RX] Datos recibidos: %s\n", buf);
-        fflush(stdout);
-
-        // Usar sscanf para extraer la palabra entre comas
-        char palabra[256];
-        int direccion, longitud, otro_valor1, otro_valor2;
-
-        // El formato esperado es: +RCV=<direccion>,<longitud>,<palabra>,<otro_valor1>,<otro_valor2>
-        if (sscanf(buf, "+RCV=%d,%d,%255[^,],%d,%d", &direccion, &longitud, palabra, &otro_valor1, &otro_valor2) == 5) {
-
-            if(strcmp(palabra, req_conn) == 0){
-                ack_conn = 1;
+        // Dividir en líneas
+        char *saveptr = NULL;
+        char *line = strtok_r(buf, "\r\n", &saveptr);
+        while (line) {
+            if (strstr(line, "+RCV=")) {
+                manejar_renglon_rcv(line, fd);
             }
-            printf("[RX] Mensaje Recibido: %s\n", palabra);
-        } else {
-            printf("No se pudo extraer la palabra correctamente.\n");
+            line = strtok_r(NULL, "\r\n", &saveptr);
         }
     }
 }
 
+// --------------------------------------------------------------------------
 int main(int argc, char *argv[]) {
-    // Puerto serie, por defecto es /dev/ttyUSB0
     const char *dispositivo_serie = "/dev/ttyUSB0";
     if (argc > 1) {
-        dispositivo_serie = argv[1]; // Permitir pasar el nombre del puerto como argumento
+        dispositivo_serie = argv[1];
     }
 
-    // Abrir el puerto serie
     int fd = open(dispositivo_serie, O_RDWR | O_NOCTTY);
     if (fd < 0) {
         perror("Error al abrir el puerto serie");
         return 1;
     }
 
-    // Configurar el puerto a 115200 baudios, 8N1
     if (configurar_puerto_serie(fd, B115200) < 0) {
         close(fd);
         return 1;
     }
 
-    // Verificar que el módulo responde al comando AT
-    printf("Verificando comunicación con el módulo...\n");
+    // "AT"
     if (enviar_comando_at(fd, "AT") < 0) {
-        printf("Error: El módulo no responde. Verifique las conexiones y el puerto.\n");
+        printf("No responde AT.\n");
         close(fd);
         return 1;
     }
+    printf("Módulo en Raspberry Pi listo (ADDRESS=2).\n");
 
-    printf("Módulo respondiendo correctamente.\n");
-
-    // Reiniciar el módulo (opcional)
+    // Reset
     enviar_comando_at(fd, "AT+RESET");
-    sleep(1); // Esperar un segundo para permitir que el módulo se reinicie
+    sleep(1);
 
-    // --- Configuración inicial del módulo ---
-    printf("Configurando módulo LoRa...\n");
+    // Config
+    enviar_comando_at(fd, "AT+ADDRESS=2");
+    enviar_comando_at(fd, "AT+NETWORKID=18");
+    enviar_comando_at(fd, "AT+BAND=490000000");
+    enviar_comando_at(fd, "AT+PARAMETER=9,7,1,12");
+    enviar_comando_at(fd, "AT+CRFOP=22");
 
-    // Establecer la dirección del módulo (este es el módulo que se conecta a un Raspberry Pi)
-    if (enviar_comando_at(fd, "AT+ADDRESS=2") < 0) {
-        printf("Error al configurar dirección del módulo\n");
-    }
-
-    // Establecer el mismo ID de red en ambos módulos (ID 18)
-    if (enviar_comando_at(fd, "AT+NETWORKID=18") < 0) {
-        printf("Error al configurar ID de red\n");
-    }
-
-    // Establecer la banda de frecuencia a 490 MHz (predeterminada en el RYLR498)
-    if (enviar_comando_at(fd, "AT+BAND=490000000") < 0) {
-        printf("Error al configurar banda de frecuencia\n");
-    }
-
-    // Configurar parámetros LoRa: SF=9 (spreading factor), BW=7 (125KHz), CR=1 (4/5), preámbulo=12
-    if (enviar_comando_at(fd, "AT+PARAMETER=9,7,1,12") < 0) {
-        printf("Error al configurar parámetros LoRa\n");
-    }
-
-    // Configurar la potencia de transmisión a 22 dBm
-    if (enviar_comando_at(fd, "AT+CRFOP=22") < 0) {
-        printf("Error al configurar potencia de transmisión\n");
-    }
-
-    printf("Configuración completada.\n");
-    printf("Este módulo tiene ADDRESS=2\n");
-    printf("Para enviar mensajes al módulo con ADDRESS=1, use 'send <texto>'\n");
-    printf("Para salir del programa, escriba 'exit'\n\n");
-
-    // Configurar el puerto en modo no bloqueante para la lectura en el bucle principal
-    int flags = fcntl(fd, F_GETFL, 0);
-    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-
-    char linea_entrada[256];
+    printf("Esperando REQ_CONN...\n");
 
     while (1) {
-
-        while(!ack_conn){
-
-            if (try!=0){
-                leer_serial_no_bloqueante(fd); //Esta funcion es la que va cambiar el ack_conn si recibe conexion del otro lora
-
-                try -= 1;
-
-                if(ack_conn == 1){
-                    printf("Se logro establecer conexion con la LoRa de UBUNTU :3\n");
-                    enviar_comando_at(fd, comando_at);
-                    sleep(5);
-                    break;
-                }
-            }
-
-            else{
-
-                printf("No se pudo establecer conexion con la Lora\n");
-                exit(1);
-            }
-
-        }
-        // 1) Leer posibles datos desde el módulo
         leer_serial_no_bloqueante(fd);
 
-        // 2) Verificar si el usuario ha ingresado algún comando
         fd_set readfds;
-        struct timeval tv;
         FD_ZERO(&readfds);
         FD_SET(STDIN_FILENO, &readfds);
-        tv.tv_sec = 0;
-        tv.tv_usec = 100000; // Esperar 100 ms
-
-
+        struct timeval tv = {0, 100000}; // 100ms
 
         int rv = select(STDIN_FILENO + 1, &readfds, NULL, NULL, &tv);
         if (rv > 0 && FD_ISSET(STDIN_FILENO, &readfds)) {
-            memset(linea_entrada, 0, sizeof(linea_entrada));
-            if (fgets(linea_entrada, sizeof(linea_entrada), stdin)) {
-                // Eliminar salto de línea (\n) al final de la entrada
-                size_t len = strlen(linea_entrada);
-                if (len > 0 && linea_entrada[len-1] == '\n') {
-                    linea_entrada[len-1] = '\0';
+            char linea[512];
+            memset(linea, 0, sizeof(linea));
+            if (fgets(linea, sizeof(linea), stdin)) {
+                size_t len = strlen(linea);
+                if (len > 0 && linea[len - 1] == '\n') {
+                    linea[len - 1] = '\0';
                 }
-
-                // Si el usuario escribe 'exit', salir del programa
-                if (strncmp(linea_entrada, "exit", 4) == 0) {
+                if (strcmp(linea, "exit") == 0) {
                     printf("Saliendo...\n");
                     break;
-                } else if (strncmp(linea_entrada, "send ", 5) == 0) {
-                    // Extraer el mensaje del comando
-                    char *msg = linea_entrada + 5;
-                    int msg_len = strlen(msg);
-                    if (msg_len > 0) {
-                        // Enviar el mensaje al módulo con ADDRESS=1 (Raspberry Pi)
-                        char cmd[300];
-                        snprintf(cmd, sizeof(cmd), "AT+SEND=1,%d,%s", msg_len, msg);
-                        enviar_comando_at(fd, cmd);
-                        printf("[TX] Mensaje enviado a ADDRESS=1: %s\n", msg);
-                    }
-                } else {
-                    printf("Comando no reconocido: %s\n", linea_entrada);
-                    printf("Comandos disponibles:\n");
-                    printf("  send <texto>  -> Envía <texto> al ADDRESS 1\n");
-                    printf("  exit          -> Salir\n");
+                }
+                else if (strncmp(linea, "send ", 5) == 0) {
+                    // Enviar un texto en ASCII normal
+                    const char *msg = linea + 5;
+                    char cmd[300];
+                    snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%ld,%s",
+                             DEST_ADDRESS, strlen(msg), msg);
+                    enviar_comando_at(fd, cmd);
+                    printf("[TX] => %s\n", msg);
+                }
+                else {
+                    printf("Comandos:\n");
+                    printf("  send <texto> -> Envía <texto> ASCII\n");
+                    printf("  exit -> Salir\n");
                 }
             }
         }
     }
 
-    // Cerrar el puerto serie antes de terminar
     close(fd);
     return 0;
 }

@@ -59,7 +59,7 @@ static const char *MSG_ACK_CONN = "ACK_CONN";
 #define PACKET_START   0x02
 #define PACKET_END     0x03
 #define MAX_PACKET_LEN 240
-#define MAX_PAYLOAD    230
+#define MAX_PAYLOAD    100
 
 static const int MY_ADDRESS   = 1; // Ubuntu
 static const int DEST_ADDRESS = 2; // Pi
@@ -100,6 +100,35 @@ int configurar_puerto_serie(int fd, speed_t baud) {
     }
     return 0;
 }
+
+
+
+int esperar_respuesta_tx(int fd, char *out_buffer, int bufsize) {
+    char resp[256];
+    memset(resp, 0, sizeof(resp));
+
+    for (int i = 0; i < 50; i++) {
+        int flags = fcntl(fd, F_GETFL, 0);
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+
+        int n = read(fd, resp, sizeof(resp) - 1);
+        fcntl(fd, F_SETFL, flags);
+
+        if (n > 0) {
+            resp[n] = '\0';
+            if (out_buffer) {
+                strncpy(out_buffer, resp, bufsize - 1);
+                out_buffer[bufsize - 1] = '\0';
+            }
+            return 0;
+        }
+        usleep(100000); // Esperar 100ms
+    }
+
+    return -1; // Timeout
+}
+
+
 
 // ---------------------------------------------------------------------
 int enviar_comando_at(int fd, const char *cmd) {
@@ -191,11 +220,8 @@ int construir_paquete(uint16_t pkt_id,
 // ---------------------------------------------------------------------
 // Enviar fragmentado (en binario), pero convertido a ASCII-hex
 int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
-    // Calcular cuántos paquetes
     uint16_t total_pkts = (uint16_t)(data_len / MAX_PAYLOAD);
-    if (data_len % MAX_PAYLOAD != 0) {
-        total_pkts++;
-    }
+    if (data_len % MAX_PAYLOAD != 0) total_pkts++;
     if (total_pkts == 0) total_pkts = 1;
 
     printf("Enviando en %u paquetes...\n", total_pkts);
@@ -205,11 +231,8 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
 
     while (pkt_id <= total_pkts) {
         size_t chunk_size = data_len - offset;
-        if (chunk_size > MAX_PAYLOAD) {
-            chunk_size = MAX_PAYLOAD;
-        }
+        if (chunk_size > MAX_PAYLOAD) chunk_size = MAX_PAYLOAD;
 
-        // Construir paquete binario
         uint8_t packet_bin[256];
         uint16_t packet_len = 0;
 
@@ -221,30 +244,32 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
             return -1;
         }
 
-        // Convertir ese binario a ASCII hex
-        // La longitud final en ASCII hex = packet_len * 2
         char hex_str[512];
         hex_encode(packet_bin, packet_len, hex_str);
         int hex_len = (int)strlen(hex_str);
 
-        // Enviar con AT+SEND=...,
-        // Aquí length = la cantidad de CARACTERES ASCII en hex_str
-        char cmd[64];
-        snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%d,",
-                 DEST_ADDRESS, hex_len);
+        char full_cmd[600];
+        snprintf(full_cmd, sizeof(full_cmd),
+                 "AT+SEND=%d,%d,%s\r\n", DEST_ADDRESS, hex_len, hex_str);
 
-        // 1) Mandamos la cabecera
-        if (enviar_comando_at(fd, cmd) < 0) {
-            fprintf(stderr, "Error al mandar AT+SEND.\n");
+        int bytes_written = write(fd, full_cmd, strlen(full_cmd));
+        tcdrain(fd);
+        if (bytes_written < 0) {
+            perror("Error al escribir full_cmd");
             return -1;
         }
 
-        // 2) Mandamos la cadena ASCII
-        int bytes_written = write(fd, hex_str, hex_len);
-        tcdrain(fd);
-        if (bytes_written < 0) {
-            perror("Error al escribir hex_str");
+        // Esperar confirmación del módulo
+        char resp_buf[256];
+        if (esperar_respuesta_tx(fd, resp_buf, sizeof(resp_buf)) < 0) {
+            fprintf(stderr, "No se recibió respuesta del módulo tras enviar paquete %u\n", pkt_id);
             return -1;
+        } else {
+            printf(">> RCV respuesta módulo: %s\n", resp_buf);
+            if (strstr(resp_buf, "+ERR=17")) {
+                fprintf(stderr, "El módulo aún no terminó la TX anterior (ERR=17). Esperando más tiempo...\n");
+                usleep(300000); // Esperar 300ms adicionales
+            }
         }
 
         printf("[TX] Paquete %u/%u (payload=%zu), bin=%d bytes => ascii=%d chars\n",
@@ -253,11 +278,12 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
         offset += chunk_size;
         pkt_id++;
 
-        usleep(150000); // Pausa
+        usleep(150000); // Pausa entre paquetes
     }
 
     return 0;
 }
+
 
 // ---------------------------------------------------------------------
 // Parsear paquete binario
@@ -305,6 +331,8 @@ static void leer_serial_no_bloqueante(int fd) {
 
     if (n <= 0) return;
     buf[n] = '\0';
+    printf(">> RCV bruto: %s\n", buf);
+
 
     // +RCV=<dir>,<len>,<payload>,<val1>,<val2>
     int direccion, length, val1, val2;

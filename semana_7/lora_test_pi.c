@@ -60,6 +60,7 @@ static const char *MSG_ACK_CONN = "ACK_CONN";
 #define PACKET_END     0x03
 #define MAX_PACKET_LEN 240
 #define MAX_PAYLOAD    100
+<<<<<<< HEAD
 #define BAR_LENGTH     40
 #define MAX_ENTER      1024
 
@@ -69,6 +70,8 @@ static const char *MSG_ACK_CONN = "ACK_CONN";
 uint8_t tot_payload[MAX_CONC];
 uint16_t payload_index = 0;
 
+=======
+>>>>>>> 393a1bb3518ff81c3c163236046516abaf02e52b
 
 static const int MY_ADDRESS   = 2; // Pi
 static const int DEST_ADDRESS = 1; // Ubuntu
@@ -280,13 +283,18 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
             fprintf(stderr, "No se recibió respuesta del módulo tras enviar paquete %u\n", pkt_id);
             return -1;
         } else {
+<<<<<<< HEAD
             //printf(">> RCV respuesta módulo: %s\n", resp_buf);
+=======
+            printf(">> RCV respuesta módulo: %s\n", resp_buf);
+>>>>>>> 393a1bb3518ff81c3c163236046516abaf02e52b
             if (strstr(resp_buf, "+ERR=17")) {
                 fprintf(stderr, "El módulo aún no terminó la TX anterior (ERR=17). Esperando más tiempo...\n");
                 usleep(300000); // Esperar 300ms adicionales
             }
         }
 
+<<<<<<< HEAD
         printf("\r[TX] Paquete %u/%u (payload=%zu), bin=%d bytes => ascii=%d chars\n",
                pkt_id, total_pkts, chunk_size, packet_len, hex_len);
         fflush(stdout);
@@ -306,11 +314,19 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
             printf("] %d%%", pkt_id*100/total_pkts);
             fflush(stdout);
         }
+=======
+        printf("[TX] Paquete %u/%u (payload=%zu), bin=%d bytes => ascii=%d chars\n",
+               pkt_id, total_pkts, chunk_size, packet_len, hex_len);
+>>>>>>> 393a1bb3518ff81c3c163236046516abaf02e52b
 
         offset += chunk_size;
         pkt_id++;
 
+<<<<<<< HEAD
         usleep(200000); // Pausa entre paquetes
+=======
+        usleep(150000); // Pausa entre paquetes
+>>>>>>> 393a1bb3518ff81c3c163236046516abaf02e52b
     }
     
     printf("\nEnvío completado\n");
@@ -394,6 +410,7 @@ void leer_serial_no_bloqueante(int fd) {
             uint16_t real_len;
 
             if (parsear_paquete(packet_bin, decoded_len,
+<<<<<<< HEAD
                                 &pid, &tot, real_payload, &real_len) == 0){
                 
                 printf("\r[RX] Paquete %u/%u (len=%u). CRC OK.                            \n", pid, tot, real_len);
@@ -422,6 +439,13 @@ void leer_serial_no_bloqueante(int fd) {
                     printf("\n     ** Último paquete **\n");
                     printf("     Contenido: \"%.*s\"\n", payload_index, (char*)tot_payload);
                     payload_index = 0;
+=======
+                                &pid, &tot, real_payload, &real_len) == 0) {
+                printf("[RX] Paquete %u/%u (len=%u). CRC OK.\n", pid, tot, real_len);
+                printf("     Contenido: \"%.*s\"\n", real_len, (char*)real_payload);
+                if (pid == tot) {
+                    printf("     ** Último paquete **\n");
+>>>>>>> 393a1bb3518ff81c3c163236046516abaf02e52b
                 }
             } else {
                 printf("[RX] Paquete inválido o CRC fallido.\n");

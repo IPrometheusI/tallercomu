@@ -11,24 +11,71 @@
 
 #include "crc16.h"
 
+// ---------------------------------------------------------------------
+// Funciones auxiliares para convertir binario <-> ASCII-HEX
+static void hex_encode(const uint8_t *in, size_t in_len, char *out) {
+    static const char *hex_digits = "0123456789ABCDEF";
+    for (size_t i = 0; i < in_len; i++) {
+        uint8_t b = in[i];
+        out[i*2]   = hex_digits[(b >> 4) & 0x0F];
+        out[i*2+1] = hex_digits[b & 0x0F];
+    }
+    out[in_len*2] = '\0';
+}
+
+static int hex_decode(const char *in, size_t in_len, uint8_t *out) {
+    if (in_len % 2 != 0) {
+        return -1;
+    }
+    int out_len = (int)(in_len / 2);
+
+    for (int i = 0; i < out_len; i++) {
+        char c1 = in[i*2];
+        char c2 = in[i*2 + 1];
+        uint8_t nib1, nib2;
+
+        if (c1 >= '0' && c1 <= '9')      nib1 = c1 - '0';
+        else if (c1 >= 'A' && c1 <= 'F') nib1 = c1 - 'A' + 10;
+        else if (c1 >= 'a' && c1 <= 'f') nib1 = c1 - 'a' + 10;
+        else return -1;
+
+        if (c2 >= '0' && c2 <= '9')      nib2 = c2 - '0';
+        else if (c2 >= 'A' && c2 <= 'F') nib2 = c2 - 'A' + 10;
+        else if (c2 >= 'a' && c2 <= 'f') nib2 = c2 - 'a' + 10;
+        else return -1;
+
+        out[i] = (nib1 << 4) | nib2;
+    }
+
+    return out_len;
+}
+// ---------------------------------------------------------------------
+
 // Mensajes de handshake
 static const char *MSG_REQ_CONN = "REQ_CONN";
 static const char *MSG_ACK_CONN = "ACK_CONN";
 
-// Parámetros del protocolo de paquetes
+// Parámetros
 #define PACKET_START   0x02
 #define PACKET_END     0x03
 #define MAX_PACKET_LEN 240
-#define MAX_PAYLOAD    230
+#define MAX_PAYLOAD    100
+#define BAR_LENGTH     40
+#define MAX_ENTER      1024
 
-// Direcciones
+
+// Concatenacion del mensaje
+#define MAX_CONC    2048
+uint8_t tot_payload[MAX_CONC];
+uint16_t payload_index = 0;
+
+
 static const int MY_ADDRESS   = 2; // Pi
 static const int DEST_ADDRESS = 1; // Ubuntu
 
-static int conexion_establecida = 0; // se setea cuando recibimos REQ_CONN y mandamos ACK
+static int conexion_establecida = 0;
 
 // ---------------------------------------------------------------------
-// Configurar puerto serie
 int configurar_puerto_serie(int fd, speed_t baud) {
     struct termios tty;
     memset(&tty, 0, sizeof(tty));
@@ -62,6 +109,36 @@ int configurar_puerto_serie(int fd, speed_t baud) {
     return 0;
 }
 
+
+
+
+
+int esperar_respuesta_tx(int fd, char *out_buffer, int bufsize) {
+    char resp[256];
+    memset(resp, 0, sizeof(resp));
+
+    for (int i = 0; i < 50; i++) {
+        int flags = fcntl(fd, F_GETFL, 0);
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+
+        int n = read(fd, resp, sizeof(resp) - 1);
+        fcntl(fd, F_SETFL, flags);
+
+        if (n > 0) {
+            resp[n] = '\0';
+            if (out_buffer) {
+                strncpy(out_buffer, resp, bufsize - 1);
+                out_buffer[bufsize - 1] = '\0';
+            }
+            return 0;
+        }
+        usleep(100000); // Esperar 100ms
+    }
+
+    return -1; // Timeout
+}
+
+
 // ---------------------------------------------------------------------
 int enviar_comando_at(int fd, const char *cmd) {
     char buffer[256];
@@ -87,7 +164,6 @@ int enviar_comando_at(int fd, const char *cmd) {
 
         int n = read(fd, resp_buffer + total_bytes,
                      sizeof(resp_buffer) - total_bytes - 1);
-
         fcntl(fd, F_SETFL, flags);
 
         if (n > 0) {
@@ -106,12 +182,16 @@ int enviar_comando_at(int fd, const char *cmd) {
         }
         return 0;
     }
-
     return -1;
 }
 
+
+
+
+
+
 // ---------------------------------------------------------------------
-// Construir paquete (igual que en Ubuntu)
+// Construir paquete binario
 int construir_paquete(uint16_t pkt_id,
                       uint16_t total_pkts,
                       const uint8_t *payload,
@@ -120,7 +200,6 @@ int construir_paquete(uint16_t pkt_id,
                       uint16_t *out_packet_len)
 {
     if (payload_len > MAX_PAYLOAD) {
-        fprintf(stderr, "Payload demasiado grande.\n");
         return -1;
     }
 
@@ -140,10 +219,9 @@ int construir_paquete(uint16_t pkt_id,
     out_packet[pos_crc+1] = (uint8_t)((crc >> 8) & 0xFF);
 
     out_packet[pos_crc+2] = PACKET_END;
-    *out_packet_len = pos_crc + 3;
 
+    *out_packet_len = pos_crc + 3;
     if (*out_packet_len > MAX_PACKET_LEN) {
-        fprintf(stderr, "Excede tamaño de paquete.\n");
         return -1;
     }
 
@@ -151,12 +229,14 @@ int construir_paquete(uint16_t pkt_id,
 }
 
 // ---------------------------------------------------------------------
-// Enviar fragmentado
+// Enviar fragmentado -> binario -> hex
+// ---------------------------------------------------------------------
+// Enviar fragmentado (en binario), pero convertido a ASCII-hex con \r\n final
+// ---------------------------------------------------------------------
+// Enviar fragmentado (en binario), pero convertido a ASCII-hex
 int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
     uint16_t total_pkts = (uint16_t)(data_len / MAX_PAYLOAD);
-    if (data_len % MAX_PAYLOAD != 0) {
-        total_pkts++;
-    }
+    if (data_len % MAX_PAYLOAD != 0) total_pkts++;
     if (total_pkts == 0) total_pkts = 1;
 
     printf("Enviando en %u paquetes...\n", total_pkts);
@@ -166,50 +246,78 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
 
     while (pkt_id <= total_pkts) {
         size_t chunk_size = data_len - offset;
-        if (chunk_size > MAX_PAYLOAD) {
-            chunk_size = MAX_PAYLOAD;
-        }
+        if (chunk_size > MAX_PAYLOAD) chunk_size = MAX_PAYLOAD;
 
-        uint8_t packet_buf[256];
+        uint8_t packet_bin[256];
         uint16_t packet_len = 0;
+
         if (construir_paquete(pkt_id, total_pkts,
                               &data[offset],
                               (uint16_t)chunk_size,
-                              packet_buf, &packet_len) < 0) {
+                              packet_bin, &packet_len) < 0) {
+            fprintf(stderr, "Error construyendo paquete.\n");
             return -1;
         }
 
-        // Enviar con AT+SEND
-        char cmd[64];
-        snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%d,",
-                 DEST_ADDRESS, packet_len);
+        char hex_str[512];
+        hex_encode(packet_bin, packet_len, hex_str);
+        int hex_len = (int)strlen(hex_str);
 
-        if (enviar_comando_at(fd, cmd) < 0) {
-            fprintf(stderr, "Error al mandar encabezado AT+SEND.\n");
-            return -1;
-        }
+        char full_cmd[600];
+        snprintf(full_cmd, sizeof(full_cmd),
+                 "AT+SEND=%d,%d,%s\r\n", DEST_ADDRESS, hex_len, hex_str);
 
-        int bytes_written = write(fd, packet_buf, packet_len);
+        int bytes_written = write(fd, full_cmd, strlen(full_cmd));
         tcdrain(fd);
         if (bytes_written < 0) {
-            perror("Error al escribir paquete");
+            perror("Error al escribir full_cmd");
             return -1;
         }
 
-        printf("[TX] Paquete %u/%u (payload=%zu), total %d bytes.\n",
-               pkt_id, total_pkts, chunk_size, packet_len);
+        // Esperar confirmación del módulo
+        char resp_buf[256];
+        if (esperar_respuesta_tx(fd, resp_buf, sizeof(resp_buf)) < 0) {
+            fprintf(stderr, "No se recibió respuesta del módulo tras enviar paquete %u\n", pkt_id);
+            return -1;
+        } else {
+            //printf(">> RCV respuesta módulo: %s\n", resp_buf);
+            if (strstr(resp_buf, "+ERR=17")) {
+                fprintf(stderr, "El módulo aún no terminó la TX anterior (ERR=17). Esperando más tiempo...\n");
+                usleep(300000); // Esperar 300ms adicionales
+            }
+        }
+
+        printf("\r[TX] Paquete %u/%u (payload=%zu), bin=%d bytes => ascii=%d chars\n",
+               pkt_id, total_pkts, chunk_size, packet_len, hex_len);
+        fflush(stdout);
+        
+        if (pkt_id <= total_pkts){
+            
+            int progress = pkt_id*BAR_LENGTH/total_pkts;
+            
+            printf("\r[");
+            for (int j = 0; j < BAR_LENGTH; j++){
+                if (j < progress) 
+                    printf("#");
+                else 
+                    printf(" ");
+                
+            }
+            printf("] %d%%", pkt_id*100/total_pkts);
+            fflush(stdout);
+        }
 
         offset += chunk_size;
         pkt_id++;
 
-        usleep(150000); // Pequeña pausa
+        usleep(200000); // Pausa entre paquetes
     }
-
+    
+    printf("\nEnvío completado\n");
     return 0;
 }
 
 // ---------------------------------------------------------------------
-// Parsear un paquete
 int parsear_paquete(const uint8_t *buf, int len,
                     uint16_t *out_id,
                     uint16_t *out_total,
@@ -227,9 +335,7 @@ int parsear_paquete(const uint8_t *buf, int len,
     if (*out_payload_len > MAX_PAYLOAD) return -1;
 
     int pos_crc = 7 + (*out_payload_len);
-    if (pos_crc+2 > len-1) {
-        return -1;
-    }
+    if (pos_crc+2 > len-1) return -1;
 
     memcpy(out_payload, &buf[7], *out_payload_len);
 
@@ -241,8 +347,6 @@ int parsear_paquete(const uint8_t *buf, int len,
 }
 
 // ---------------------------------------------------------------------
-// Leer no bloqueante y ver si llega REQ_CONN, mandar ACK_CONN,
-// o si llegan paquetes
 void leer_serial_no_bloqueante(int fd) {
     char buf[512];
     memset(buf, 0, sizeof(buf));
@@ -262,7 +366,7 @@ void leer_serial_no_bloqueante(int fd) {
     if (sscanf(buf, "+RCV=%d,%d,%511[^,],%d,%d",
                &direccion, &length, payload_ascii, &val1, &val2) == 5)
     {
-        // Si llega un REQ_CONN y no estábamos conectados
+        // Si llega REQ_CONN
         if (!conexion_establecida && strcmp(payload_ascii, MSG_REQ_CONN) == 0) {
             conexion_establecida = 1;
             printf("Se recibió REQ_CONN, enviando ACK_CONN.\n");
@@ -274,28 +378,53 @@ void leer_serial_no_bloqueante(int fd) {
             return;
         }
 
-        // Asumimos que es un paquete binario
-        if (length > 0 && length <= 240) {
+        // Asumimos que es un string HEX
+        if (length > 0 && length <= 480) {
             uint8_t packet_bin[240];
             memset(packet_bin, 0, sizeof(packet_bin));
-            memcpy(packet_bin, payload_ascii, length);
 
-            uint16_t pkt_id, total_pkts;
+            int decoded_len = hex_decode(payload_ascii, length, packet_bin);
+            if (decoded_len < 0) {
+                printf("[RX] Error decodificando HEX.\n");
+                return;
+            }
+
+            uint16_t pid, tot;
             uint8_t real_payload[256];
             uint16_t real_len;
 
-            if (parsear_paquete(packet_bin, length,
-                                &pkt_id, &total_pkts,
-                                real_payload, &real_len) == 0) {
-                printf("[RX] Paquete %u/%u (len=%u). CRC OK.\n",
-                       pkt_id, total_pkts, real_len);
-                printf("     Contenido: \"%.*s\"\n", real_len, (char*)real_payload);
-
-                if (pkt_id == total_pkts) {
-                    printf("     ** Último paquete **\n");
+            if (parsear_paquete(packet_bin, decoded_len,
+                                &pid, &tot, real_payload, &real_len) == 0){
+                
+                printf("\r[RX] Paquete %u/%u (len=%u). CRC OK.                            \n", pid, tot, real_len);
+                fflush(stdout);
+                //printf("     Contenido: \"%.*s\"\n", real_len, (char*)real_payload);
+                
+                memcpy(tot_payload + payload_index, real_payload, real_len);
+                payload_index += real_len;
+                
+                if (pid <= tot){
+            
+                    int progress = pid*BAR_LENGTH/tot;
+                    
+                    printf("\r[");
+                    for (int j = 0; j < BAR_LENGTH; j++){
+                        if (j < progress) 
+                            printf("#");
+                        else 
+                            printf(" ");
+                        
+                    }
+                    printf("] %d%%", pid*100/tot);
+                    fflush(stdout);
+                }
+                if (pid == tot) {
+                    printf("\n     ** Último paquete **\n");
+                    printf("     Contenido: \"%.*s\"\n", payload_index, (char*)tot_payload);
+                    payload_index = 0;
                 }
             } else {
-                printf("[RX] Paquete inválido o CRC erróneo.\n");
+                printf("[RX] Paquete inválido o CRC fallido.\n");
             }
         }
     }
@@ -319,7 +448,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    // Probar "AT"
+    // Test "AT"
     if (enviar_comando_at(fd, "AT") < 0) {
         printf("El módulo no responde.\n");
         close(fd);
@@ -343,11 +472,10 @@ int main(int argc, char *argv[]) {
 
     printf("\nEsperando REQ_CONN...\n");
 
-    // Bucle principal
+    // Bucle
     while (1) {
         leer_serial_no_bloqueante(fd);
 
-        // Chequear si el usuario escribe algo
         fd_set readfds;
         struct timeval tv;
         FD_ZERO(&readfds);
@@ -357,21 +485,20 @@ int main(int argc, char *argv[]) {
 
         int rv = select(STDIN_FILENO + 1, &readfds, NULL, NULL, &tv);
         if (rv > 0 && FD_ISSET(STDIN_FILENO, &readfds)) {
-            char linea[512];
+            char linea[MAX_ENTER];
             memset(linea, 0, sizeof(linea));
             if (fgets(linea, sizeof(linea), stdin)) {
                 size_t len = strlen(linea);
-                if (len > 0 && linea[len - 1] == '\n') {
-                    linea[len - 1] = '\0';
+                if (len > 0 && linea[len-1] == '\n') {
+                    linea[len-1] = '\0';
                 }
                 if (strcmp(linea, "exit") == 0) {
                     printf("Saliendo.\n");
                     break;
-                }
-                else if (strncmp(linea, "send ", 5) == 0) {
-                    // Enviar fragmentado hacia Ubuntu
+                } else if (strncmp(linea, "send ", 5) == 0) {
+                    // Enviar fragmentado
                     if (!conexion_establecida) {
-                        printf("Aún no se recibió REQ_CONN (o no has iniciado handshake).\n");
+                        printf("Aún no se recibió REQ_CONN.\n");
                         continue;
                     }
                     char *msg = linea + 5;

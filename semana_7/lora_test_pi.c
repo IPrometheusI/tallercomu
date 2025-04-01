@@ -73,6 +73,8 @@ uint16_t payload_index = 0;
 // Paquetes perdidos
 int lost_pkts[10] = {};
 static const char *MSG_SEND_AGAIN = "SEND_AGAIN";
+int send_again = 0;
+char *last_msg;
 
 
 static const int MY_ADDRESS   = 2; // Pi
@@ -292,8 +294,8 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
             }
         }
 
-        printf("\r[TX] Paquete %u/%u (payload=%zu), bin=%d bytes => ascii=%d chars\n",
-               pkt_id, total_pkts, chunk_size, packet_len, hex_len);
+        printf("\r[TX] Paquete %u/%u (payload_size = %zu bytes)                             \n",
+               pkt_id, total_pkts, chunk_size);
         fflush(stdout);
         
         if (pkt_id <= total_pkts){
@@ -382,6 +384,11 @@ void leer_serial_no_bloqueante(int fd) {
             enviar_comando_at(fd, cmd);
             return;
         }
+        if (strcmp(payload_ascii, MSG_SEND_AGAIN) == 0){
+            send_again = 1;
+            return;
+            
+        }
 
         // Asumimos que es un string HEX
         if (length > 0 && length <= 480) {
@@ -401,7 +408,7 @@ void leer_serial_no_bloqueante(int fd) {
             if (parsear_paquete(packet_bin, decoded_len,
                                 &pid, &tot, real_payload, &real_len) == 0){
                 
-                printf("\r[RX] Paquete %u/%u (len=%u). CRC OK.                            \n", pid, tot, real_len);
+                printf("\r[RX] Paquete %u/%u (payload_size=%u bytes). CRC=OK.                            \n", pid, tot, real_len);
                 fflush(stdout);
                 //printf("     Contenido: \"%.*s\"\n", real_len, (char*)real_payload);
                 memcpy(tot_payload + payload_index, real_payload, real_len);
@@ -441,9 +448,6 @@ void leer_serial_no_bloqueante(int fd) {
                         }
                         lost_pkts[h] = 0;
                     }
-                    
-                    
-                    
                     payload_index = 0;
                 }
             } else {
@@ -497,8 +501,14 @@ int main(int argc, char *argv[]) {
 
     // Bucle
     while (1) {
-        
         leer_serial_no_bloqueante(fd);
+        
+        if (send_again){
+            printf("\n-------Solicitud de reenvío--------\n");
+            size_t last_msg_len = strlen(last_msg);
+            enviar_fragmentado(fd, (uint8_t*)last_msg, last_msg_len);
+            send_again = 0;
+        }
 
         fd_set readfds;
         struct timeval tv;
@@ -526,6 +536,7 @@ int main(int argc, char *argv[]) {
                         continue;
                     }
                     char *msg = linea + 5;
+                    last_msg = msg;
                     size_t msg_len = strlen(msg);
                     enviar_fragmentado(fd, (uint8_t*)msg, msg_len);
                 }

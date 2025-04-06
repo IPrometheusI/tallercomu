@@ -124,6 +124,8 @@ static int hex_decode(const char *in, size_t in_len, uint8_t *out) {
 
 static const char *MSG_REQ_CONN = "REQ_CONN";
 static const char *MSG_ACK_CONN = "ACK_CONN";
+static const char *MSG_FAIL_COMM = "FAIL_COMM"; //Para fallo de reenvio de paquetes
+
 
 #define PACKET_START   0x02
 #define PACKET_END     0x03
@@ -304,37 +306,30 @@ void leer_serial_no_bloqueante(int fd) {
 
     int n = read(fd, buf, sizeof(buf) - 1);
     fcntl(fd, F_SETFL, flags);
-
     if (n <= 0) return;
     buf[n] = '\0';
 
     int direccion, length, val1, val2;
     char payload_ascii[512];
 
-    if ((sscanf(buf, "+RCV=%d,%d,%511[^,],%d,%d",
-               &direccion, &length, payload_ascii, &val1, &val2) == 5) || 
-        (sscanf(buf, "+OK\r\n+RCV= %d, %d, %511[^,], %d, %d",
-               &direccion, &length, payload_ascii, &val1, &val2) == 5))
+    if (sscanf(buf, "+OK\r\n+RCV=%d,%d,%511[^,],%d,%d", &direccion, &length, payload_ascii, &val1, &val2) == 5 ||
+        sscanf(buf, "+RCV=%d,%d,%511[^,],%d,%d", &direccion, &length, payload_ascii, &val1, &val2) == 5)
     {
-        // Handshake
         if (!conexion_establecida && strcmp(payload_ascii, MSG_REQ_CONN) == 0) {
             conexion_establecida = 1;
             printf("Se recibió REQ_CONN, enviando ACK_CONN.\n");
 
             char cmd[128];
-            snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%ld,%s",
-                     DEST_ADDRESS, strlen(MSG_ACK_CONN), MSG_ACK_CONN);
+            snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%ld,%s", DEST_ADDRESS, strlen(MSG_ACK_CONN), MSG_ACK_CONN);
             enviar_comando_at(fd, cmd);
             return;
         }
 
-        // Éxito en ack
-        if (strcmp(payload_ascii, MSG_SUCCESS) == 0){
+        if (strcmp(payload_ascii, MSG_SUCCESS) == 0) {
             ack_success = 1;
             return;
         }
 
-        // Datos binarios en HEX
         if (length > 0 && length <= 480) {
             uint8_t packet_bin[240];
             memset(packet_bin, 0, sizeof(packet_bin));
@@ -349,9 +344,13 @@ void leer_serial_no_bloqueante(int fd) {
             uint8_t real_payload[256];
             uint16_t real_len = 0;
 
-            if (parsear_paquete(packet_bin, decoded_len,
-                                &pid, &tot, real_payload, &real_len) == 0) {
-                // Para evitar duplicar si reenvían el mismo paquete:
+            if (parsear_paquete(packet_bin, decoded_len, &pid, &tot, real_payload, &real_len) == 0) {
+                if (pid == 1) {
+                    payload_index = 0;
+                    memset(tot_payload, 0, sizeof(tot_payload));
+                    last_pkt = 0;
+                }
+
                 if (pid != last_pkt) {
                     printf("\r[RX] Paquete %u/%u (payload_size=%u bytes). CRC=OK.\n", pid, tot, real_len);
                     fflush(stdout);
@@ -361,60 +360,45 @@ void leer_serial_no_bloqueante(int fd) {
                     last_pkt = pid;
                 }
 
-                // Mandar SUCCESS
                 char cmd[128];
-                snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%ld,%s",
-                         DEST_ADDRESS, strlen(MSG_SUCCESS), MSG_SUCCESS);
+                snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%ld,%s", DEST_ADDRESS, strlen(MSG_SUCCESS), MSG_SUCCESS);
                 enviar_comando_at(fd, cmd);
 
-                // Barra de progreso
                 if (pid <= tot){
                     int progress = pid * BAR_LENGTH / tot;
                     printf("\r[");
-                    for (int j = 0; j < BAR_LENGTH; j++){
-                        if (j < progress) 
-                            printf("#");
-                        else 
-                            printf(" ");
-                    }
+                    for (int j = 0; j < BAR_LENGTH; j++)
+                        printf(j < progress ? "#" : " ");
                     printf("] %d%%", pid * 100 / tot);
                     fflush(stdout);
                 }
-                
-                // Último paquete
+
                 if (pid == tot) {
                     printf("\n     ** Último paquete **\n");
                     printf("     Se han acumulado %d bytes.\n", payload_index);
 
-                    // Detectar si es imagen o texto
                     tot_payload[payload_index] = '\0';
                     if (strncmp((char*)tot_payload, "IMG_INCOMING ", 13) == 0) {
-                        // Formato: "IMG_INCOMING <filename> <size>\n<raw_image_data>"
                         char filename[128];
                         long sizeImg = 0;
-                        
                         char *primera_linea = strtok((char*)tot_payload, "\n");
-                        if (primera_linea) {
-                            if (sscanf(primera_linea, "IMG_INCOMING %127s %ld", filename, &sizeImg) == 2) {
-                                long hdr_len = (long)strlen(primera_linea) + 1;
-                                unsigned char *img_data = (unsigned char*)(tot_payload + hdr_len);
-                                long bytesRestantes = payload_index - hdr_len;
+                        if (primera_linea &&
+                            sscanf(primera_linea, "IMG_INCOMING %127s %ld", filename, &sizeImg) == 2) {
+                            long hdr_len = strlen(primera_linea) + 1;
+                            unsigned char *img_data = (unsigned char*)(tot_payload + hdr_len);
+                            long restante = payload_index - hdr_len;
 
-                                if (bytesRestantes == sizeImg) {
-                                    char salida[256];
-                                    snprintf(salida, sizeof(salida), "recibida_%s", filename);
-                                    mostrarImagenDesdeBuffer(salida, img_data, sizeImg);
-                                } else {
-                                    printf("Tamaño inconsistente (esperado=%ld, real=%ld).\n", 
-                                           sizeImg, bytesRestantes);
-                                }
+                            if (restante == sizeImg) {
+                                char salida[256];
+                                snprintf(salida, sizeof(salida), "recibida_%s", filename);
+                                mostrarImagenDesdeBuffer(salida, img_data, sizeImg);
                             } else {
-                                printf("Cabecera IMG_INCOMING mal formateada.\n");
+                                printf("Tamaño inconsistente (esperado=%ld, real=%ld).\n", sizeImg, restante);
                             }
+                        } else {
+                            printf("Cabecera IMG_INCOMING mal formateada.\n");
                         }
-                    }
-                    else {
-                        // Texto normal:
+                    } else {
                         if (strcmp((char*)tot_payload, "DISCONNECT") == 0) {
                             printf("Se recibió señal de desconexión remota.\n");
                             should_exit = 1;
@@ -422,7 +406,8 @@ void leer_serial_no_bloqueante(int fd) {
                             printf("     Contenido: \"%.*s\"\n", payload_index, (char*)tot_payload);
                         }
                     }
-                    payload_index = 0; // Reiniciar para la siguiente tanda
+
+                    payload_index = 0;
                     last_pkt = 0;
                 }
             } else {
@@ -478,17 +463,28 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
 
         // Esperar ack
         int counter = 0;
-        while (ack_success == 0){
+        int max_resends = 10;  // reintentos
+
+        while (ack_success == 0 && counter < (max_resends * 30)) {
             leer_serial_no_bloqueante(fd);
             if (ack_success) break;
-            // Reenvío si no llega
-            counter += 1;
             usleep(200000);
+            counter++;
             if (!(counter % 30)) {
                 write(fd, full_cmd, strlen(full_cmd));
                 tcdrain(fd);
             }
         }
+
+        if (!ack_success) {
+            printf("\nNo se obtuvo ACK tras %d reintentos. Fallo de comunicación.\n", max_resends);
+
+            // manda FAIL_COMM y cierra
+            enviar_fragmentado(fd, (uint8_t*)MSG_FAIL_COMM, strlen(MSG_FAIL_COMM));
+            should_exit = 1;
+            return -1;  // o break
+        }
+
 
         printf("\r[TX] Paquete %u/%u (payload_size = %zu bytes)\n",
                pkt_id, total_pkts, chunk_size);

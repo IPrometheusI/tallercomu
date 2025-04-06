@@ -144,6 +144,8 @@ static int hex_decode(const char *in, size_t in_len, uint8_t *out) {
 
 static const char *MSG_REQ_CONN = "REQ_CONN";
 static const char *MSG_ACK_CONN = "ACK_CONN";
+static const char *MSG_FAIL_COMM = "FAIL_COMM"; //Para fallo de reenvio de paquetes
+
 
 // Parámetros del protocolo
 #define PACKET_START   0x02
@@ -425,7 +427,7 @@ static void leer_serial_no_bloqueante(int fd) {
                             printf("Formato de cabecera IMG_INCOMING inválido.\n");
                         }
                     } else {
-                        if (strcmp((char*)tot_payload, "DISCONNECT") == 0) {
+                        if (strcmp((char*)tot_payload, "DISCONNECT") == 0 || strcmp((char*)tot_payload, "FAIL_COMM") == 0 ) {
                             printf("Se recibió señal de desconexión remota.\n");
                             should_exit = 1;
                         } else {
@@ -490,22 +492,39 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
 
         // Esperar el "SUCCESS" del receptor
         int counter = 0;
-        while (ack_success == 0){
+        int max_resends = 10;          // N° máximo de reintentos
+        int resend_delay_cycles = 30; // Cada cuántos ciclos reenvías
+
+        while (!ack_success && counter < (max_resends * resend_delay_cycles)) {
             leer_serial_no_bloqueante(fd);
             if (ack_success) {
                 break;
             }
-            else {
-                counter += 1;
-                usleep(200000);
-                // Re-envío cada cierto tiempo
-                if (!(counter % 30)) {
-                    write(fd, full_cmd, strlen(full_cmd));
-                    tcdrain(fd);
-                }
+            usleep(200000);
+
+            counter++;
+            // Cada 'resend_delay_cycles' iteraciones, reenvía
+            if (counter % resend_delay_cycles == 0) {
+                write(fd, full_cmd, strlen(full_cmd));
+                tcdrain(fd);
             }
         }
 
+        // si tras esos reintentos sigue sin ack_success, cortamos
+        if (!ack_success) {
+            printf("\nNo se obtuvo ACK tras %d reintentos. Fallo de comunicación.\n", 
+                   max_resends);
+
+            // (1) Mandar FAIL_COMM
+            enviar_fragmentado(fd, (uint8_t*)MSG_FAIL_COMM, strlen(MSG_FAIL_COMM));
+
+            // (2) Indicar que hay que salir del bucle principal
+            should_exit = 1;
+
+            return -1; // Y cortas la función para que no siga.
+        }
+
+        // Caso contrario, si sí hubo ACK, seguimos con la transmisión normal:
         printf("\r[TX] Paquete %u/%u (payload_size = %zu bytes)\n",
                pkt_id, total_pkts, chunk_size);
         fflush(stdout);

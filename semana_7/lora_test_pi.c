@@ -399,7 +399,7 @@ void leer_serial_no_bloqueante(int fd) {
                             printf("Cabecera IMG_INCOMING mal formateada.\n");
                         }
                     } else {
-                        if (strcmp((char*)tot_payload, "DISCONNECT") == 0) {
+                        if (strcmp((char*)tot_payload, "DISCONNECT") == 0 || strcmp((char*)tot_payload, "FAIL_COMM") == 0 ) {
                             printf("Se recibió señal de desconexión remota.\n");
                             should_exit = 1;
                         } else {

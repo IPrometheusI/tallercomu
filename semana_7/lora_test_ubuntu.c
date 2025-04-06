@@ -157,6 +157,10 @@ static const char *MSG_ACK_CONN = "ACK_CONN";
 
 #define MAX_CONC (5 * 1024 * 1024)  // 5 MiB = 5 * 1024 * 1024 = 5,242,880 bytes
 
+// Bandera que indica si se debe salir del bucle debido a un disconnect del otro LoRA
+static int should_exit = 0;
+
+
 uint8_t tot_payload[MAX_CONC];
 uint16_t payload_index = 0;
 
@@ -436,13 +440,18 @@ static void leer_serial_no_bloqueante(int fd) {
                             }
                         }
                     }
-                    else {
-                        // Es un texto normal:
-                        printf("     Contenido: \"%.*s\"\n", payload_index, (char*)tot_payload);
-                    }
 
-                    // Reiniciar índice para la siguiente tanda
-                    payload_index = 0;
+                    else {
+                        // Texto normal:
+                        if (strcmp((char*)tot_payload, "DISCONNECT") == 0) {
+                            printf("Se recibió señal de desconexión remota.\n");
+                            should_exit = 1;
+                        } else {
+                            printf("     Contenido: \"%.*s\"\n", payload_index, (char*)tot_payload);
+                        }
+                    }
+                    payload_index = 0; // Reiniciar para la siguiente tanda
+
                 }
             } else {
                 printf("[RX] Paquete inválido o CRC erróneo.\n");
@@ -622,6 +631,12 @@ int main(int argc, char *argv[]) {
     // Bucle principal
     while (1) {
         leer_serial_no_bloqueante(fd);
+
+
+        if (should_exit) {
+        printf("Desconexión remota. Cerrando.\n");
+        break;
+        }
         
         // Leer std input
         fd_set readfds;
@@ -642,9 +657,17 @@ int main(int argc, char *argv[]) {
                 }
 
                 if (strcmp(linea, "exit") == 0) {
+                    // 1. Avisar a la otra parte que nos vamos
+                    char *disconnect_msg = "DISCONNECT";
+                    enviar_fragmentado(fd, (uint8_t*)disconnect_msg, strlen(disconnect_msg));
+
+                    sleep(1); // <- le da tiempo al otro lora de recibirlo antes de cerrar
+
+                    // 2. Mensaje local y salir
                     printf("Saliendo.\n");
                     break;
-                } 
+                }
+
                 // --------------------------------------------------
                 // Comando: "send <mensaje>"
                 // --------------------------------------------------

@@ -1,5 +1,5 @@
 /*************************************
- * server_mariadb.c – Chat + reenvío TIFF
+ * server_mariadb.c – Chat + TIFF + roles + WHO
  *************************************/
 
 #include <stdio.h>
@@ -11,45 +11,39 @@
 #include <signal.h>
 #include <ctype.h>
 
-#define SERVER_IP   "0.0.0.0"
-#define PORT        8080
-#define BUFFER_SIZE 4096
-#define MAX_CLIENTES 10
-#define NUM_CLIENTES 3          /* A, B, C */
+#define PORT          8080
+#define BUFFER_SIZE   4096
+#define MAX_CLIENTES  10
+#define NUM_CLIENTES  3          /* A, B, C */
 
 volatile sig_atomic_t running = 1;
 
-/* sockets para A/B/C y arrays de ocupación/destino */
-int cli_fd [NUM_CLIENTES] = {0};
-int ocupado[NUM_CLIENTES] = {0};
-int destino[NUM_CLIENTES] = {0};
+int cli_fd [NUM_CLIENTES] = {0}; /* sockets A/B/C               */
+int ocupado[NUM_CLIENTES] = {0}; /* !=0 cuando posición en uso   */
+int destino[NUM_CLIENTES] = {0}; /* socket al que reenvío texto   */
 
 pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 
-/* ---------------------------------------------------------- */
-/*  utilidades TIFF                                            */
-__attribute__((unused))  /* suprimir warning si no la llamas */
+/* ---------- utilidades TIFF ---------- */
+__attribute__((unused))
 static void imprimirHex(const unsigned char *b,long sz,int max){
-    for(long i=0;i<sz && i<max;i++) printf("%02X ",b[i]);
+    for(long i=0;i<sz&&i<max;i++) printf("%02X ",b[i]);
     if(sz>max) printf("... (%ld bytes más)",sz-max);
     puts("");
 }
-
-unsigned char *file2buf(const char *ruta,long *tam){
-    FILE *fp=fopen(ruta,"rb"); if(!fp){perror("fopen");return NULL;}
+unsigned char *file2buf(const char *p,long *tam){
+    FILE *fp=fopen(p,"rb"); if(!fp){perror("fopen");return NULL;}
     fseek(fp,0,SEEK_END); long sz=ftell(fp); rewind(fp);
     unsigned char *buf=malloc(sz); if(!buf){fclose(fp);return NULL;}
     if(fread(buf,1,sz,fp)!=(size_t)sz){free(buf);fclose(fp);return NULL;}
     fclose(fp); *tam=sz; return buf;
 }
-
 void buf2file_show(const char *out,const unsigned char *buf,long tam){
     FILE *fp=fopen(out,"wb"); if(!fp){perror("fopen");return;}
     fwrite(buf,1,tam,fp); fclose(fp);
-    printf("Guardado %s (%ld bytes)\n",out,tam);
     char cmd[256]; snprintf(cmd,sizeof cmd,"xdg-open %s",out); system(cmd);
 }
-/* ---------------------------------------------------------- */
+/* ------------------------------------- */
 
 static void banner(void){
     puts("\nEstado:");
@@ -57,7 +51,7 @@ static void banner(void){
         printf(" %c: %s\n",'A'+i, ocupado[i]?"conectado":"libre");
 }
 
-/* ========== Hilo de recepción por cliente ========== */
+/* ---------- hilo de recepción ---------- */
 void *thr_recv(void *arg){
     int sock=*(int*)arg; free(arg);
     char buf[BUFFER_SIZE];
@@ -65,8 +59,23 @@ void *thr_recv(void *arg){
     while(running){
         int n=recv(sock,buf,sizeof buf,0);
         if(n<=0) break;
+        buf[n]='\0';
 
-        /* cabecera TIFF */
+        /* --- comando WHO (cliente pidiendo lista) --- */
+        if(!strncasecmp(buf,"WHO",3)){
+            char reply[64];
+            pthread_mutex_lock(&mx);
+            snprintf(reply,sizeof reply,
+                     "WHO  A:%s  B:%s  C:%s\n",
+                     ocupado[0]?"conectado":"libre",
+                     ocupado[1]?"conectado":"libre",
+                     ocupado[2]?"conectado":"libre");
+            pthread_mutex_unlock(&mx);
+            send(sock,reply,strlen(reply),0);
+            continue;
+        }
+
+        /* --- cabecera TIFF --- */
         if(!strncmp(buf,"TIFF_INCOMING",13)){
             char d; long sz; char fname[128];
             if(sscanf(buf,"TIFF_INCOMING %c %ld %127s",&d,&sz,fname)==3){
@@ -74,25 +83,21 @@ void *thr_recv(void *arg){
                 long rec=0;
                 while(rec<sz){
                     int r=recv(sock,ibuf+rec,sz-rec,0);
-                    if(r<=0){free(ibuf);goto fin;}
-                    rec+=r;
+                    if(r<=0){free(ibuf);goto fin;} rec+=r;
                 }
                 int idx=toupper(d)-'A';
                 pthread_mutex_lock(&mx);
-                int dfd=(idx>=0&&idx<NUM_CLIENTES)?cli_fd[idx]:0;
+                int dfd = (idx>=0&&idx<NUM_CLIENTES)?cli_fd[idx]:0;
                 pthread_mutex_unlock(&mx);
                 if(dfd){
                     char head[256];
                     snprintf(head,sizeof head,
                              "TIFF_INCOMING %ld %s\n",sz,fname);
                     send(dfd,head,strlen(head),0);
-
                     long sent=0;
                     while(sent<sz){
                         int s=send(dfd,ibuf+sent,sz-sent,0);
-                        if(s<=0){
-                            break;
-                        }
+                        if(s<=0){break;}
                         sent+=s;
                     }
                 }
@@ -101,7 +106,7 @@ void *thr_recv(void *arg){
             continue;
         }
 
-        /* texto normal */
+        /* --- texto normal: reenvío a destino --- */
         pthread_mutex_lock(&mx);
         for(int i=0;i<NUM_CLIENTES;i++){
             if(destino[i]==sock){
@@ -125,11 +130,9 @@ fin:
     return NULL;
 }
 
-/* ========== Hilo de consola servidor ========== */
+/* ---------- hilo consola (admin) ---------- */
 void *thr_console(void *arg){
-    (void)arg;
-    char line[BUFFER_SIZE];
-
+    (void)arg; char line[BUFFER_SIZE];
     while(running){
         printf("Enviar: "); fflush(stdout);
         if(!fgets(line,sizeof line,stdin)) break;
@@ -150,7 +153,7 @@ void *thr_console(void *arg){
     return NULL;
 }
 
-/* ========== main ========= */
+/* ---------- main ---------- */
 int main(void){
     signal(SIGPIPE,SIG_IGN);
 
@@ -174,11 +177,17 @@ int main(void){
         printf("\nCliente %s:%d conectado\n",
                inet_ntoa(ca.sin_addr),ntohs(ca.sin_port));
 
-        /* asignar A/B/C */
+        /* asignar rol A/B/C */
+        int idx=-1;
         pthread_mutex_lock(&mx);
         for(int i=0;i<NUM_CLIENTES;i++)
-            if(!ocupado[i]){cli_fd[i]=cfd; ocupado[i]=cfd; break;}
+            if(!ocupado[i]){cli_fd[i]=cfd; ocupado[i]=cfd; idx=i; break;}
         pthread_mutex_unlock(&mx);
+
+        if(idx!=-1){
+            char msg[16]; snprintf(msg,sizeof msg,"ROLE %c\n",'A'+idx);
+            send(cfd,msg,strlen(msg),0);
+        }
         banner();
 
         int *p=malloc(sizeof(int)); *p=cfd;

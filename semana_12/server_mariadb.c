@@ -10,6 +10,7 @@
 #include <arpa/inet.h>
 #include <mysql/mysql.h>  // Librería MariaDB/MySQL (opcional si usas DB)
 #include <ctype.h>        // Para tolower, etc.
+#include <signal.h>
 
 #define SERVER_IP       "0.0.0.0"  // Escuchar en todas las interfaces
 #define PORT            8080
@@ -32,6 +33,7 @@ typedef struct {
 } client_info_t;
 
 /* Variables globales que tenías */
+volatile sig_atomic_t running = 1;
 int salida = 0;
 pthread_t recv_thread[15], send_thread[15];
 int client_array[Numero_clientes] = {};
@@ -136,9 +138,9 @@ void *recibir_mensajes(void *arg) {
     int sockfd = *(int *)arg;
     char buffer[BUFFER_SIZE];
 
-    while (1) {
+    while (running) {
         memset(buffer, 0, BUFFER_SIZE);
-        int bytes_received = recv(sockfd, buffer, BUFFER_SIZE, MSG_DONTWAIT);
+        int bytes_received = recv(sockfd, buffer, BUFFER_SIZE, 0);
 
         if (bytes_received > 0) {
             // 1) Checar si el mensaje indica que viene un TIFF:
@@ -210,7 +212,7 @@ void *recibir_mensajes(void *arg) {
             // 2) Caso normal: Texto
             else {
                 // Reenvío de texto al destino
-                for (int i = 0; i <= Numero_clientes; i++){
+                for (int i = 0; i < Numero_clientes; i++){
                     if (destinos[i] == sockfd){
                         send(client_array[i], buffer, strlen(buffer), MSG_DONTWAIT);
                         printf("ocupaciones: %d , %d , %d\n", ocupaciones[0], ocupaciones[1], ocupaciones[2]);
@@ -224,7 +226,7 @@ void *recibir_mensajes(void *arg) {
             if (strncmp(buffer, "exit", 4) == 0) {
                 printf("\nCliente desconectado...\n");
                 salida = 1;
-                for (int i = 0; i <= Numero_clientes - 1; i++){
+                for (int i = 0; i < Numero_clientes - 1; i++){
                     if (destinos[i] == sockfd){
                         destinos[i] = 0;
                     }
@@ -234,7 +236,7 @@ void *recibir_mensajes(void *arg) {
                     }
                 }
                 clientes_conectados();
-                pthread_cancel(send_thread[sockfd]);
+                running = 0;
                 break;
             }
 
@@ -242,7 +244,7 @@ void *recibir_mensajes(void *arg) {
             if (strncmp(buffer, "menu", 4) == 0) {
                 printf("\nCliente vuelve al menu...\n");
                 salida = 2;
-                for (int i = 0; i <= Numero_clientes - 1; i++){
+                for (int i = 0; i < Numero_clientes - 1; i++){
                     if (destinos[i] == sockfd){
                         destinos[i] = 0;
                     }
@@ -253,7 +255,7 @@ void *recibir_mensajes(void *arg) {
                 }
                 printf("ocupaciones: %d , %d , %d\n", ocupaciones[0], ocupaciones[1], ocupaciones[2]);
                 printf("destinos: %d , %d , %d\n", destinos[0], destinos[1], destinos[2]);
-                pthread_cancel(send_thread[sockfd]);
+                running = 0;
                 break;
             }
         }
@@ -265,9 +267,10 @@ fin:
 // Hilo para enviar mensajes desde el servidor a los clientes
 // (en tu código actual se usa para escribir en consola del servidor y enviar al cliente).
 void *enviar_mensajes(void *arg) {
-    int sockfd = *(int *)arg;
+    //int sockfd = *(int *)arg;
+    free(arg);
     char buffer[BUFFER_SIZE];
-    while (1) {
+    while (running) {
         printf("Enviar: ");
         fgets(buffer, BUFFER_SIZE, stdin);
 
@@ -284,7 +287,7 @@ void *enviar_mensajes(void *arg) {
         }
         else {
             // Difundir a todos
-            for (int i = 0; i <= Numero_clientes - 1; i++) {
+            for (int i = 0; i < Numero_clientes; i++) {
                 if (client_array[i] != 0) {
                     send(client_array[i], buffer, strlen(buffer), MSG_DONTWAIT);
                 }
@@ -294,7 +297,7 @@ void *enviar_mensajes(void *arg) {
         if (strncmp(buffer, "exit", 4) == 0) {
             printf("Cerrando conexión...\n");
             salida = 1;
-            pthread_cancel(recv_thread[sockfd]);
+            running = 0;
             break;
         }
     }
@@ -303,12 +306,27 @@ void *enviar_mensajes(void *arg) {
 
 void iniciar_chat(int sockfd) {
     salida = 0;
-    pthread_create(&recv_thread[sockfd], NULL, recibir_mensajes, &sockfd);
-    pthread_create(&send_thread[sockfd], NULL, enviar_mensajes, &sockfd);
 
-    pthread_join(recv_thread[sockfd], NULL);
-    pthread_join(send_thread[sockfd], NULL);
+    int *arg = malloc(sizeof(int));
+    if (!arg) { perror("malloc"); exit(EXIT_FAILURE); }
+    *arg = sockfd;
+
+    pthread_t recv_thr, send_thr;
+    pthread_create(&recv_thr, NULL, recibir_mensajes, arg);
+    pthread_create(&send_thr, NULL, enviar_mensajes,  arg);
+
+    pthread_join(recv_thr, NULL);
+    pthread_join(send_thr, NULL);
 }
+
+
+typedef enum {
+    ESTADO_MENU,
+    ESTADO_SELECTION,
+    ESTADO_DESTINY,
+    ESTADO_CHAT
+} estado_t;
+
 
 /* Este hilo maneja todo el flujo con un cliente */
 void *manejar_cliente(void *arg) {
@@ -316,119 +334,97 @@ void *manejar_cliente(void *arg) {
     int client_fd = client_info->client_fd;
     struct sockaddr_in client_addr = client_info->client_addr;
     char buffer[BUFFER_SIZE];
+    estado_t estado = ESTADO_MENU; // Estado inicial
+    int continuar = 1;
 
     printf("\nCliente conectado desde %s:%d\n",
            inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
     printf("Enviar: ");
 
-menu:
-    salida = 0;
-    while (1) {
+    while (continuar) {
         memset(buffer, 0, BUFFER_SIZE);
         ssize_t read_bytes = recv(client_fd, buffer, BUFFER_SIZE - 1, 0);
         if (read_bytes <= 0) {
             printf("Cliente desconectado.\n");
-            goto close;
-        }
-
-        if (strcasecmp(buffer, "exit") == 0) {
-            printf("Cliente solicitó desconexión.\n");
-            goto close;
+            break;
         }
 
         buffer[read_bytes] = '\0';
 
-        if (strcasecmp(buffer, "1") == 0) {
-            goto selection;
-        }
-    }
-
-selection:
-    while (1) {
-        memset(buffer, 0, BUFFER_SIZE);
-        ssize_t read_bytes = recv(client_fd, buffer, BUFFER_SIZE - 1, 0);
-        if (read_bytes <= 0) {
-            printf("Cliente desconectado.\n");
-            goto close;
-        }
-
         if (strcasecmp(buffer, "exit") == 0) {
             printf("Cliente solicitó desconexión.\n");
-            goto close;
+            break;
         }
 
-        buffer[read_bytes] = '\0';
-        if (strcasecmp(buffer, "A") == 0) {
-            if (client_array[0] == 0) {
-                client_array[0] = client_fd;
-                ocupaciones[0] = client_fd;
-                goto destiny;
-            }
-        }
-        if (strcasecmp(buffer, "B") == 0) {
-            if (client_array[1] == 0) {
-                client_array[1] = client_fd;
-                ocupaciones[1] = client_fd;
-                goto destiny;
-            }
-        }
-        if (strcasecmp(buffer, "C") == 0) {
-            if (client_array[2] == 0) {
-                client_array[2] = client_fd;
-                ocupaciones[2] = client_fd;
-                goto destiny;
-            }
+        switch (estado) {
+            case ESTADO_MENU:
+                if (strcasecmp(buffer, "1") == 0) {
+                    estado = ESTADO_SELECTION;
+                }
+                break;
+
+            case ESTADO_SELECTION:
+                if (strcasecmp(buffer, "A") == 0 && client_array[0] == 0) {
+                    client_array[0] = client_fd;
+                    ocupaciones[0] = client_fd;
+                    estado = ESTADO_DESTINY;
+                }
+                else if (strcasecmp(buffer, "B") == 0 && client_array[1] == 0) {
+                    client_array[1] = client_fd;
+                    ocupaciones[1] = client_fd;
+                    estado = ESTADO_DESTINY;
+                }
+                else if (strcasecmp(buffer, "C") == 0 && client_array[2] == 0) {
+                    client_array[2] = client_fd;
+                    ocupaciones[2] = client_fd;
+                    estado = ESTADO_DESTINY;
+                }
+                break;
+
+            case ESTADO_DESTINY:
+                if (strcasecmp(buffer, "A") == 0 && destinos[0] == 0) {
+                    destinos[0] = client_fd;
+                    estado = ESTADO_CHAT;
+                }
+                else if (strcasecmp(buffer, "B") == 0 && destinos[1] == 0) {
+                    destinos[1] = client_fd;
+                    estado = ESTADO_CHAT;
+                }
+                else if (strcasecmp(buffer, "C") == 0 && destinos[2] == 0) {
+                    destinos[2] = client_fd;
+                    estado = ESTADO_CHAT;
+                }
+                break;
+
+            case ESTADO_CHAT:
+                clientes_conectados();
+                iniciar_chat(client_fd);
+
+                if (salida == 2) {
+                    printf("\nRegresando al menú...\n");
+                    salida = 0;
+                    estado = ESTADO_MENU;
+                }
+                else if (salida == 1) {
+                    printf("\nCerrando conexión con el cliente...\n");
+                    continuar = 0;
+                }
+                break;
         }
     }
 
-destiny:
-    while (1) {
-        memset(buffer, 0, BUFFER_SIZE);
-        ssize_t read_bytes = recv(client_fd, buffer, BUFFER_SIZE - 1, 0);
-        if (read_bytes <= 0) {
-            printf("Cliente desconectado.\n");
-            goto close;
+    // Si salimos del while...
+    // Limpiar correctamente las estructuras
+    for (int i = 0; i < Numero_clientes; i++) {
+        if (ocupaciones[i] == client_fd) {
+            ocupaciones[i] = 0;
+            client_array[i] = 0;
         }
-        if (strcasecmp(buffer, "exit") == 0) {
-            printf("Cliente solicitó desconexión.\n");
-            goto close;
-        }
-
-        buffer[read_bytes] = '\0';
-        if (strcasecmp(buffer, "A") == 0) {
-            if (destinos[0] == 0) {
-                destinos[0] = client_fd;
-                goto chat;
-            }
-        }
-        if (strcasecmp(buffer, "B") == 0) {
-            if (destinos[1] == 0) {
-                destinos[1] = client_fd;
-                goto chat;
-            }
-        }
-        if (strcasecmp(buffer, "C") == 0) {
-            if (destinos[2] == 0) {
-                destinos[2] = client_fd;
-                goto chat;
-            }
+        if (destinos[i] == client_fd) {
+            destinos[i] = 0;
         }
     }
 
-chat:
-    clientes_conectados();
-    iniciar_chat(client_fd);
-
-    if (salida == 2) {
-        printf("\nRegresando al menú...\n");
-        goto menu;
-    }
-    if (salida == 1) {
-        printf("\nCerrando conexión con el cliente...\n");
-        goto close;
-    }
-
-close:
     close(client_fd);
     free(client_info);
     return NULL;
@@ -439,11 +435,23 @@ int main() {
     struct sockaddr_in server_addr, client_addr;
     socklen_t client_addr_len = sizeof(client_addr);
 
+    // Ignorar SIGPIPE para que el servidor no termine si un cliente se desconecta brutalmente
+    signal(SIGPIPE, SIG_IGN); 
+
     // 1. Crear socket TCP
     server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd < 0) {
         perror("Error al crear el socket");
         return 1;
+    }
+
+
+    // 1.5. Permitir reuso rápido de dirección y puerto
+    int opt = 1;
+    if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
+    perror("setsockopt(SO_REUSEADDR) fallo");
+    close(server_fd);
+    return 1;
     }
 
     // 2. Configurar dirección del servidor

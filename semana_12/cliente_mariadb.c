@@ -9,6 +9,7 @@
 #include <arpa/inet.h>
 #include <pthread.h>
 #include <ctype.h>
+#include <signal.h>
 
 #define SERVER_IP   "3.16.47.34"  // IPv4 publica de la instancia AWS
 //#define SERVER_IP   "192.168.16.203"  // IP del servidor
@@ -16,6 +17,8 @@
 #define BUFFER_SIZE 4096
 #define COLUMN_WIDTH 20
 
+
+volatile sig_atomic_t running = 1;
 int sockfd;
 int salida = 0;
 pthread_t recv_thread, send_thread;
@@ -107,9 +110,9 @@ void *recibir_mensajes(void *arg) {
     int sockfd = *(int *)arg;
     char buffer[BUFFER_SIZE];
 
-    while (1) {
+    while (running) {    
         memset(buffer, 0, BUFFER_SIZE);
-        int bytes_received = recv(sockfd, buffer, BUFFER_SIZE, MSG_DONTWAIT);
+        int bytes_received = recv(sockfd, buffer, BUFFER_SIZE, 0);
         if (bytes_received > 0) {
             // 1) Revisar si es cabecera TIFF_INCOMING
             //    Formato: "TIFF_INCOMING <size> <filename>\n"
@@ -158,7 +161,7 @@ void *recibir_mensajes(void *arg) {
         if (strncmp(buffer, "exit", 4) == 0) {
             printf("\nServidor desconectado. Cerrando conexión\n");
             salida = 1;
-            pthread_cancel(send_thread);
+            running = 0;
             break;
         }
     }
@@ -170,37 +173,32 @@ void *enviar_mensajes(void *arg) {
     int sockfd = *(int *)arg;
     char buffer[BUFFER_SIZE];
 
-    while (salida == 0) {
+    while (running) {
         printf("Enviar: ");
         if (!fgets(buffer, BUFFER_SIZE, stdin)) {
-            // EOF
-            break;
+            break; // EOF
         }
 
         // 1) Comando "send_tiff <dest> <archivo>"
-        //    Ej: "send_tiff A 1.tiff"
         if (strncmp(buffer, "send_tiff", 9) == 0) {
-            buffer[strcspn(buffer, "\n")] = '\0'; // quitar \n
+            buffer[strcspn(buffer, "\n")] = '\0'; // quitar salto de línea
             char dest;
             char archivo[128];
-            // parse: send_tiff <dest> <archivo>
-            // Por ejemplo: "send_tiff A 1.tiff"
             int n = sscanf(buffer, "send_tiff %c %127s", &dest, archivo);
             if (n == 2) {
-                // Leer la imagen local
                 long tamano = 0;
                 unsigned char *img_buffer = convertirImagenABuffer(archivo, &tamano);
                 if (!img_buffer) {
                     printf("No se pudo leer el archivo %s\n", archivo);
                     continue;
                 }
-                // Enviar cabecera: "TIFF_INCOMING <dest> <size> <filename>\n"
+
+                // Enviar cabecera
                 char header[256];
-                snprintf(header, sizeof(header),
-                         "TIFF_INCOMING %c %ld %s\n", dest, tamano, archivo);
+                snprintf(header, sizeof(header), "TIFF_INCOMING %c %ld %s\n", dest, tamano, archivo);
                 send(sockfd, header, strlen(header), 0);
 
-                // Enviar bytes
+                // Enviar datos de imagen
                 long enviados = 0;
                 while (enviados < tamano) {
                     ssize_t sret = send(sockfd, img_buffer + enviados, tamano - enviados, 0);
@@ -220,38 +218,50 @@ void *enviar_mensajes(void *arg) {
         }
 
         // 2) Mensaje normal
-        send(sockfd, buffer, strlen(buffer), MSG_DONTWAIT);
+        send(sockfd, buffer, strlen(buffer), 0);
 
-        // 3) Chequear 'exit'
+        // 3) Chequear 'exit' o 'menu'
         if (strncmp(buffer, "exit", 4) == 0) {
             printf("Cerrando conexión...\n");
             salida = 1;
-            pthread_cancel(recv_thread);
+            running = 0;
             break;
         }
         if (strncmp(buffer, "menu", 4) == 0) {
             printf("Volviendo al menú...\n");
             salida = 2;
-            pthread_cancel(recv_thread);
+            running = 0;
             break;
         }
     }
     pthread_exit(NULL);
 }
 
+
 // Función para manejar el chat
 void iniciar_chat(int sockfd) {
     salida = 0;
-    pthread_create(&recv_thread, NULL, recibir_mensajes, &sockfd);
-    pthread_create(&send_thread, NULL, enviar_mensajes, &sockfd);
 
-    pthread_join(recv_thread, NULL);
-    pthread_join(send_thread, NULL);
+    int *arg = malloc(sizeof(int));
+    if (!arg) { perror("malloc"); exit(EXIT_FAILURE); }
+    *arg = sockfd;
+
+    pthread_t recv_thr, send_thr;
+    pthread_create(&recv_thr, NULL, recibir_mensajes, arg);
+    pthread_create(&send_thr, NULL, enviar_mensajes,  arg);
+
+    pthread_join(recv_thr, NULL);
+    pthread_join(send_thr, NULL);
 }
+
+
 
 int main() {
     struct sockaddr_in server_addr;
     char buffer[BUFFER_SIZE];
+
+    // Ignorar SIGPIPE para evitar que se caiga si el server cierra inesperadamente
+    signal(SIGPIPE, SIG_IGN); 
 
     // 1. Crear socket TCP
     sockfd = socket(AF_INET, SOCK_STREAM, 0);

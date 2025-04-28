@@ -109,25 +109,28 @@ void *thr_recv(void *arg){
         }
 
         /* --- texto normal --- */
-        int entregado = 0;
-        pthread_mutex_lock(&mx);
-        for(int i=0;i<NUM_CLIENTES;i++){
-            if(destino[i]==sock){
-                send(cli_fd[i], buf, n, 0);
-                entregado = 1;
-                break;
+        if(n >= 2 && buf[1] == '_' && toupper(buf[0]) >= 'A' && toupper(buf[0]) <= 'C'){
+            /* forma  X_texto  → enviamos a X */
+            int idx = toupper(buf[0]) - 'A';
+            int dest_fd;
+
+            pthread_mutex_lock(&mx);
+            dest_fd = cli_fd[idx];
+            pthread_mutex_unlock(&mx);
+
+            if(dest_fd && dest_fd != sock){
+                send(dest_fd, buf+2, n-2, 0);         /* +2 salta "X_" */
             }
+            continue;  /* no se reenvía a nadie más */
         }
+
+        /* --- broadcast cuando no hay prefijo --- */
+        pthread_mutex_lock(&mx);
+        for(int i=0;i<NUM_CLIENTES;i++)
+            if(cli_fd[i] && cli_fd[i]!=sock)
+                send(cli_fd[i], buf, n, 0);
         pthread_mutex_unlock(&mx);
 
-        /* si nadie era destino → broadcast a todos menos el emisor */
-        if(!entregado){
-            pthread_mutex_lock(&mx);
-            for(int i=0;i<NUM_CLIENTES;i++)
-                if(cli_fd[i] && cli_fd[i]!=sock)
-                    send(cli_fd[i], buf, n, 0);
-            pthread_mutex_unlock(&mx);
-        }
 
         if(!strncmp(buf,"exit",4)) running = 0;
     }

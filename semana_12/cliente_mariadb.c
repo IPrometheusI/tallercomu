@@ -123,6 +123,11 @@ void *thr_send(void *arg){
         }
 
         /* texto normal – se envía como "<dest>_mensaje" */
+        /* órdenes que empiezan con '/' ya se procesaron arriba;
+       si llega aquí y empieza con '/', simplemente la ignoramos */
+        if(line[0] == '/')
+            continue;
+
         char tx[BUFFER_SIZE+3];
         snprintf(tx,sizeof tx,"%c_%s",current_dest,line);
         send(fd,tx,strlen(tx),0);

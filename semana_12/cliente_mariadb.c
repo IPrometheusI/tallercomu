@@ -1,5 +1,5 @@
 /*************************************
- * cliente_mariadb.c – Chat / TIFF / roles / WHO
+ * cliente_mariadb.c – Chat / TIFF / roles / WHO / DEST
  *************************************/
 
 #include <stdio.h>
@@ -16,9 +16,10 @@
 #define BUFFER_SIZE 4096
 
 volatile sig_atomic_t running = 1;
-char my_role = '?';   /* A/B/C asignado por el servidor */
+char my_role      = '?';   /* A/B/C asignado por el servidor   */
+char current_dest = 'A';   /* destino actual (/dest)           */
 
-/* ----- utilidades TIFF ----- */
+/* ---------- utilidades TIFF ---------- */
 unsigned char *file2buf(const char *p,long *tam){
     FILE *fp=fopen(p,"rb"); if(!fp){perror("fopen");return NULL;}
     fseek(fp,0,SEEK_END); long sz=ftell(fp); rewind(fp);
@@ -32,9 +33,9 @@ void buf2file_show(const char *o,const unsigned char *b,long t){
     char cmd[256]; snprintf(cmd,sizeof cmd,"xdg-open %s",o); system(cmd);
 }
 
-/* -------- hilo recepción -------- */
+/* ---------- hilo recepción ---------- */
 void *thr_recv(void *arg){
-    int fd=*(int*)arg; free(arg);
+    int fd=*(int*)arg;             /* malloc en main() */
     char buf[BUFFER_SIZE];
 
     while(running){
@@ -42,19 +43,16 @@ void *thr_recv(void *arg){
         if(n<=0) break;
         buf[n]='\0';
 
-        /* rol asignado */
         if(!strncmp(buf,"ROLE ",5)){
             my_role = toupper(buf[5]);
             printf("\n*** Eres el cliente %c ***\nEnviar: ",my_role);
             fflush(stdout);
             continue;
         }
-        /* respuesta WHO */
         if(!strncmp(buf,"WHO ",4)){
             printf("\n%sEnviar: ",buf); fflush(stdout);
             continue;
         }
-        /* cabecera TIFF */
         if(!strncmp(buf,"TIFF_INCOMING",13)){
             long sz; char name[128];
             if(sscanf(buf,"TIFF_INCOMING %ld %127s",&sz,name)==2){
@@ -77,80 +75,90 @@ fin:
     return NULL;
 }
 
-/* -------- hilo envío -------- */
+/* ---------- hilo envío ---------- */
 void *thr_send(void *arg){
-    int fd=*(int*)arg;                  /* mismo malloc */
+    int fd=*(int*)arg;                /* mismo malloc           */
     char line[BUFFER_SIZE];
 
     while(running){
         printf("Enviar: "); fflush(stdout);
         if(!fgets(line,sizeof line,stdin)) break;
 
-        /* /who → pedir lista */
+        /* /who */
         if(!strncmp(line,"/who",4)){
             send(fd,"WHO\n",4,0);
             continue;
         }
 
-        /* send_tiff <dest> <file> */
+        /* /dest X */
+        if(!strncmp(line,"/dest ",6)){
+            char d=toupper(line[6]);
+            if(d=='A'||d=='B'||d=='C'){
+                current_dest=d;
+                printf("Destino cambiado a %c\n",current_dest);
+            }else{
+                puts("Destino inválido (A, B o C)");
+            }
+            continue;
+        }
+
+        /* send_tiff X file */
         if(!strncmp(line,"send_tiff",9)){
             line[strcspn(line,"\n")]='\0';
             char dst,archivo[128];
             if(sscanf(line,"send_tiff %c %127s",&dst,archivo)==2){
                 long sz; unsigned char *ibuf=file2buf(archivo,&sz);
-                if(!ibuf){puts("No se pudo abrir archivo");continue;}
+                if(!ibuf){puts("No se pudo abrir el archivo");continue;}
                 char head[256];
                 snprintf(head,sizeof head,
                          "TIFF_INCOMING %c %ld %s\n",dst,sz,archivo);
                 send(fd,head,strlen(head),0);
                 long sent=0; while(sent<sz){
                     int s=send(fd,ibuf+sent,sz-sent,0);
-                    if(s<=0){break;}
+                    if(s<=0) break;
                     sent+=s;
                 }
                 free(ibuf); continue;
             }else{ puts("Uso: send_tiff <dest> <archivo>"); continue; }
         }
 
-        /* texto normal */
-        send(fd,line,strlen(line),0);
+        /* texto normal – se envía como "<dest>_mensaje" */
+        char tx[BUFFER_SIZE+3];
+        snprintf(tx,sizeof tx,"%c_%s",current_dest,line);
+        send(fd,tx,strlen(tx),0);
         if(!strncmp(line,"exit",4)) running=0;
     }
     return NULL;
 }
 
-/* -------------- main -------------- */
+/* ---------- main ---------- */
 int main(void){
-    signal(SIGPIPE, SIG_IGN);
+    signal(SIGPIPE,SIG_IGN);
 
-    int s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s < 0) { perror("socket"); return 1; }
+    int s = socket(AF_INET,SOCK_STREAM,0);
+    if(s<0){perror("socket");return 1;}
 
-    struct sockaddr_in sa = {0};
-    sa.sin_family = AF_INET;
-    sa.sin_port   = htons(SERVER_PORT);
-    if (inet_pton(AF_INET, SERVER_IP, &sa.sin_addr) <= 0) {
+    struct sockaddr_in sa={0};
+    sa.sin_family=AF_INET; sa.sin_port=htons(SERVER_PORT);
+    if(inet_pton(AF_INET,SERVER_IP,&sa.sin_addr)<=0){
         perror("inet_pton"); close(s); return 1;
     }
-
-    if (connect(s, (struct sockaddr *)&sa, sizeof sa) < 0) {
-        perror("connect"); close(s); return 1;
-    }
+    if(connect(s,(void*)&sa,sizeof sa)<0){perror("connect"); close(s); return 1;}
 
     puts("Conectado.\n");
 
-    /* pasamos el descriptor por heap para ambos hilos */
     int *p = malloc(sizeof(int));
-    if (!p) { perror("malloc"); close(s); return 1; }
+    if(!p){perror("malloc");close(s);return 1;}
     *p = s;
 
-    pthread_t hRx, hTx;
-    pthread_create(&hRx, NULL, thr_recv, p);
-    pthread_create(&hTx, NULL, thr_send, p);
+    pthread_t hRx,hTx;
+    pthread_create(&hRx,NULL,thr_recv,p);
+    pthread_create(&hTx,NULL,thr_send,p);
 
-    pthread_join(hRx, NULL);
-    pthread_join(hTx, NULL);
+    pthread_join(hRx,NULL);
+    pthread_join(hTx,NULL);
 
+    free(p);
     close(s);
     return 0;
 }

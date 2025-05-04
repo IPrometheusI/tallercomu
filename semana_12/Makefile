@@ -1,5 +1,5 @@
 # ---------------------------------
-# Makefile para Chat y MariaDB Server
+# Makefile para Server (AWS) y Cliente
 # ---------------------------------
 
 CC = gcc
@@ -7,13 +7,13 @@ CFLAGS = -Wall -Wextra -lpthread
 MYSQL_CFLAGS = $(shell mysql_config --cflags)
 MYSQL_LIBS = $(shell mysql_config --libs)
 
-all: server_mariadb cliente_mariadb
+all: server cliente
 
-server_mariadb: server_mariadb.c
-	$(CC) $(CFLAGS) $(MYSQL_CFLAGS) server_mariadb.c -o server_mariadb $(MYSQL_LIBS)
+server: server.c
+	$(CC) $(CFLAGS) $(MYSQL_CFLAGS) server.c -o server $(MYSQL_LIBS)
 
-cliente_mariadb: cliente_mariadb.c
-	$(CC) $(CFLAGS) cliente_mariadb.c -o cliente_mariadb
+cliente: cliente.c
+	$(CC) $(CFLAGS) cliente.c -o cliente
 
 clean:
-	rm -f server_mariadb cliente_mariadb
+	rm -f server cliente

@@ -33,10 +33,26 @@ void buf2file_show(const char *o,const unsigned char *b,long t){
     char cmd[256]; snprintf(cmd,sizeof cmd,"xdg-open %s",o); system(cmd);
 }
 
+
+/* Imprime una línea recibida, quitando '\n' final y luego muestra prompt */
+static void mostrar_linea(const char *s)
+{
+    char tmp[BUFFER_SIZE + 1];
+    strncpy(tmp, s, sizeof tmp);
+    tmp[BUFFER_SIZE] = '\0';
+
+    size_t l = strlen(tmp);
+    if (l && tmp[l-1] == '\n') tmp[l-1] = '\0';
+
+    printf("\n%s\nEnviar: ", tmp);
+    fflush(stdout);
+}
+
+
 /* ---------- hilo recepción ---------- */
 void *thr_recv(void *arg)
 {
-    int fd = *(int *)arg;            /* malloc en main()        */
+    int fd = *(int *)arg;
     char buf[BUFFER_SIZE + 1];
 
     while (running) {
@@ -44,7 +60,7 @@ void *thr_recv(void *arg)
         if (n <= 0) break;
         buf[n] = '\0';
 
-        /* --- rol asignado por el servidor --- */
+        /* --- rol asignado --- */
         if (!strncmp(buf, "ROLE ", 5)) {
             my_role = toupper(buf[5]);
             printf("\n*** Eres el cliente %c ***\nEnviar: ", my_role);
@@ -54,32 +70,26 @@ void *thr_recv(void *arg)
 
         /* --- respuesta WHO --- */
         if (!strncmp(buf, "WHO ", 4)) {
-            printf("\n%sEnviar: ", buf);
-            fflush(stdout);
+            mostrar_linea(buf);
             continue;
         }
 
         /* --- recepción de TIFF --- */
         if (!strncmp(buf, "TIFF_INCOMING", 13)) {
             long sz; char name[128];
-
-            /* Separa cabecera y binario                               */
-            char *nl      = memchr(buf, '\n', n);
-            int   hdr_len = nl ? (nl - buf) + 1 : n;
+            char *nl = memchr(buf, '\n', n);
+            int hdr_len = nl ? (nl - buf) + 1 : n;
 
             if (sscanf(buf, "TIFF_INCOMING %ld %127s", &sz, name) == 2) {
                 unsigned char *ibuf = malloc(sz);
                 if (!ibuf) goto fin;
 
                 long rec = 0;
-
-                /* ¿Parte de la imagen ya vino con la cabecera?         */
                 if (n > hdr_len) {
                     int ya = n - hdr_len;
                     memcpy(ibuf, buf + hdr_len, ya);
                     rec = ya;
                 }
-
                 while (rec < sz) {
                     int r = recv(fd, ibuf + rec, sz - rec, 0);
                     if (r <= 0) { free(ibuf); goto fin; }
@@ -88,20 +98,20 @@ void *thr_recv(void *arg)
 
                 char out[256];
                 snprintf(out, sizeof out, "rec_%s", name);
-                buf2file_show(out, ibuf, sz);  /* tu versión “pretty” */
+                buf2file_show(out, ibuf, sz);
                 free(ibuf);
             }
-            printf("Enviar: "); fflush(stdout);
+            printf("\nEnviar: "); fflush(stdout);   /* ← salto extra */
             continue;
         }
 
         /* --- texto normal --- */
-        printf("\n< %sEnviar: ", buf);
-        fflush(stdout);
+        mostrar_linea(buf);   /* usa la helper */
     }
 fin:
     return NULL;
 }
+
 
 
 /* ---------- hilo envío ---------- */

@@ -109,70 +109,70 @@ void *thr_send(void *arg){
     int fd=*(int*)arg;                /* mismo malloc           */
     char line[BUFFER_SIZE];
 
-    while(running){
+    while (running) {
         printf("Enviar: "); fflush(stdout);
-        if(!fgets(line,sizeof line,stdin)) break;
+        if (!fgets(line, sizeof line, stdin)) break;
 
-        /* /who */
-        if(!strncmp(line,"/who",4)){
-            send(fd,"WHO\n",4,0);
+        /* --- quita el '\n' final --- */
+        line[strcspn(line, "\n")] = '\0';
+
+        /* ---------- /exit ---------- */
+        if (strcmp(line, "/exit") == 0) {
+            send(fd, "EXIT\n", 5, 0);          /* avisa al servidor */
+            printf("Saliendo…\n"); fflush(stdout);
+            raise(SIGINT);                      /* simula Ctrl‑C */
+            break;                              /* por si el raise falla */
+        }
+
+        /* ---------- /who ---------- */
+        if (strcmp(line, "/who") == 0) {
+            send(fd, "WHO\n", 4, 0);
             continue;
         }
 
-        /* /dest X */
-        if(!strncmp(line,"/dest ",6)){
-            char d=toupper(line[6]);
-            if(d=='A'||d=='B'||d=='C'){
-                current_dest=d;
-                printf("Destino cambiado a %c\n",current_dest);
-            }else{
+        /* ---------- /dest X ---------- */
+        if (!strncmp(line, "/dest ", 6)) {
+            char d = toupper(line[6]);
+            if (d == 'A' || d == 'B' || d == 'C') {
+                current_dest = d;
+                printf("Destino cambiado a %c\n", current_dest);
+            } else {
                 puts("Destino inválido (A, B o C)");
             }
             continue;
         }
 
-        /* send_tiff X file */
-        if(!strncmp(line,"send_tiff",9)){
-            line[strcspn(line,"\n")]='\0';
-            char dst,archivo[128];
-            if(sscanf(line,"send_tiff %c %127s",&dst,archivo)==2){
-                long sz; unsigned char *ibuf=file2buf(archivo,&sz);
-                if(!ibuf){puts("No se pudo abrir el archivo");continue;}
+        /* ---------- send_tiff X file ---------- */
+        if (!strncmp(line, "send_tiff", 9)) {
+            char dst, archivo[128];
+            if (sscanf(line, "send_tiff %c %127s", &dst, archivo) == 2) {
+                long sz; unsigned char *ibuf = file2buf(archivo, &sz);
+                if (!ibuf) { puts("No se pudo abrir el archivo"); continue; }
+
                 char head[256];
-                snprintf(head,sizeof head,
-                         "TIFF_INCOMING %c %ld %s\n",dst,sz,archivo);
-                send(fd,head,strlen(head),0);
-                long sent=0; while(sent<sz){
-                    int s=send(fd,ibuf+sent,sz-sent,0);
-                    if(s<=0) break;
-                    sent+=s;
+                snprintf(head, sizeof head,
+                         "TIFF_INCOMING %c %ld %s\n", dst, sz, archivo);
+                send(fd, head, strlen(head), 0);
+
+                long sent = 0;
+                while (sent < sz) {
+                    int s = send(fd, ibuf + sent, sz - sent, 0);
+                    if (s <= 0) break;
+                    sent += s;
                 }
-                free(ibuf); continue;
-            }else{ puts("Uso: send_tiff <dest> <archivo>"); continue; }
+                free(ibuf);
+                continue;
+            }
+            puts("Uso: send_tiff <dest> <archivo>");
+            continue;
         }
 
-        /* texto normal – se envía como "<dest>_mensaje" */
-        /* órdenes que empiezan con '/' ya se procesaron arriba;
-       si llega aquí y empieza con '/', simplemente la ignoramos */
-        if(line[0] == '/'){
-
-        /* ---------- /exit ---------- */
-        if (!strcmp(line, "/exit")) {
-            send(fd, "EXIT\n", 5, 0);   /* avisa al servidor */
-            printf("Saliendo…\n");
-            fflush(stdout);
-            raise(SIGINT);              /* simula Ctrl‑C */
-            break;                      /* nunca llega, por el SIGINT */
-        }
-
-
-        }
-
-        char tx[BUFFER_SIZE+3];
-        snprintf(tx,sizeof tx,"%c_%s",current_dest,line);
-        send(fd,tx,strlen(tx),0);
-        if(!strncmp(line,"exit",4)) running=0;
+        /* ---------- texto normal ---------- */
+        char tx[BUFFER_SIZE + 3];
+        snprintf(tx, sizeof tx, "%c_%s", current_dest, line);
+        send(fd, tx, strlen(tx), 0);
     }
+
     return NULL;
 }
 

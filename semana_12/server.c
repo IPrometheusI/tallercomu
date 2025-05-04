@@ -53,53 +53,74 @@ static void banner(void){
 }
 
 /* ---------- hilo de recepción por cliente ---------- */
-void *thr_recv(void *arg){
-    int sock = *(int*)arg;   /* malloc en main() */
-    char buf[BUFFER_SIZE];
+void *thr_recv(void *arg)
+{
+    int sock = *(int *)arg;          /* malloc en main()          */
+    char buf[BUFFER_SIZE + 1];       /* +1 para terminador '\0'    */
 
-    while(running){
-        int n = recv(sock, buf, sizeof buf, 0);
-        if(n<=0) break;
+    while (running) {
+        int n = recv(sock, buf, BUFFER_SIZE, 0);
+        if (n <= 0) break;
         buf[n] = '\0';
 
         /* --- comando WHO --- */
-        if(!strncasecmp(buf,"WHO",3)){
+        if (!strncasecmp(buf, "WHO", 3)) {
             char reply[64];
             pthread_mutex_lock(&mx);
-            snprintf(reply,sizeof reply,
+            snprintf(reply, sizeof reply,
                      "WHO  A:%s  B:%s  C:%s\n",
-                     ocupado[0]?"conectado":"libre",
-                     ocupado[1]?"conectado":"libre",
-                     ocupado[2]?"conectado":"libre");
+                     ocupado[0] ? "conectado" : "libre",
+                     ocupado[1] ? "conectado" : "libre",
+                     ocupado[2] ? "conectado" : "libre");
             pthread_mutex_unlock(&mx);
             send(sock, reply, strlen(reply), 0);
             continue;
         }
 
         /* --- cabecera TIFF --- */
-        if(!strncmp(buf,"TIFF_INCOMING",13)){
+        if (!strncmp(buf, "TIFF_INCOMING", 13)) {
             char d; long sz; char fname[128];
-            if(sscanf(buf,"TIFF_INCOMING %c %ld %127s",&d,&sz,fname)==3){
+
+            /* Busca fin de línea para separar cabecera de binario   */
+            char *nl      = memchr(buf, '\n', n);
+            int   hdr_len = nl ? (nl - buf) + 1 : n;   /* incluye '\n' */
+
+            if (sscanf(buf, "TIFF_INCOMING %c %ld %127s", &d, &sz, fname) == 3) {
                 unsigned char *ibuf = malloc(sz);
+                if (!ibuf) goto fin;
+
                 long rec = 0;
-                while(rec<sz){
-                    int r = recv(sock, ibuf+rec, sz-rec, 0);
-                    if(r<=0){ free(ibuf); goto fin; }
+
+                /* ¿Ya llegaron bytes de la imagen en este mismo recv()? */
+                if (n > hdr_len) {
+                    int ya = n - hdr_len;
+                    memcpy(ibuf, buf + hdr_len, ya);
+                    rec = ya;
+                }
+
+                /* Completa recepción del TIFF                           */
+                while (rec < sz) {
+                    int r = recv(sock, ibuf + rec, sz - rec, 0);
+                    if (r <= 0) { free(ibuf); goto fin; }
                     rec += r;
                 }
-                int idx = toupper(d)-'A';
+
+                /* Reenvía al destino (A/B/C)                            */
+                int idx = toupper(d) - 'A';
+                int dfd = 0;
                 pthread_mutex_lock(&mx);
-                int dfd = (idx>=0&&idx<NUM_CLIENTES) ? cli_fd[idx] : 0;
+                if (idx >= 0 && idx < NUM_CLIENTES) dfd = cli_fd[idx];
                 pthread_mutex_unlock(&mx);
-                if(dfd){
+
+                if (dfd) {
                     char head[256];
-                    snprintf(head,sizeof head,
-                             "TIFF_INCOMING %ld %s\n",sz,fname);
+                    snprintf(head, sizeof head, "TIFF_INCOMING %ld %s\n", sz, fname);
                     send(dfd, head, strlen(head), 0);
+
                     long sent = 0;
-                    while(sent<sz){
-                        int s = send(dfd, ibuf+sent, sz-sent, 0);
-                        if(s<=0) break;
+                    while (sent < sz) {
+                        int s = send(dfd, ibuf + sent, sz - sent, 0);
+                        if (s <= 0) break;
                         sent += s;
                     }
                 }
@@ -108,43 +129,47 @@ void *thr_recv(void *arg){
             continue;
         }
 
-        /* --- texto normal --- */
-        if(n >= 2 && buf[1] == '_' && toupper(buf[0]) >= 'A' && toupper(buf[0]) <= 'C'){
-            /* forma  X_texto  → enviamos a X */
-            int idx = toupper(buf[0]) - 'A';
+        /* --- texto con prefijo X_  (A_, B_, C_) --- */
+        if (n >= 2 && buf[1] == '_' &&
+            toupper(buf[0]) >= 'A' && toupper(buf[0]) <= 'C') {
+
+            int idx;
             int dest_fd;
+
+            idx = toupper(buf[0]) - 'A';
 
             pthread_mutex_lock(&mx);
             dest_fd = cli_fd[idx];
             pthread_mutex_unlock(&mx);
 
-            if(dest_fd && dest_fd != sock){
-                send(dest_fd, buf+2, n-2, 0);         /* +2 salta "X_" */
-            }
-            continue;  /* no se reenvía a nadie más */
+            if (dest_fd && dest_fd != sock)
+                send(dest_fd, buf + 2, n - 2, 0);   /* salta “X_” */
+
+            continue;                               /* no rebroadcast */
         }
 
-        /* --- broadcast cuando no hay prefijo --- */
+        /* --- broadcast sin prefijo --- */
         pthread_mutex_lock(&mx);
-        for(int i=0;i<NUM_CLIENTES;i++)
-            if(cli_fd[i] && cli_fd[i]!=sock)
+        for (int i = 0; i < NUM_CLIENTES; i++)
+            if (cli_fd[i] && cli_fd[i] != sock)
                 send(cli_fd[i], buf, n, 0);
         pthread_mutex_unlock(&mx);
 
-
-        if(!strncmp(buf,"exit",4)) running = 0;
+        if (!strncmp(buf, "exit", 4)) running = 0;
     }
 
 fin:
     pthread_mutex_lock(&mx);
-    for(int i=0;i<NUM_CLIENTES;i++){
-        if(cli_fd[i]==sock){ cli_fd[i]=0; ocupado[i]=0; }
-        if(destino[i]==sock){ destino[i]=0; }
+    for (int i = 0; i < NUM_CLIENTES; i++) {
+        if (cli_fd[i] == sock) { cli_fd[i] = 0; ocupado[i] = 0; }
+        if (destino[i] == sock) destino[i] = 0;
     }
     pthread_mutex_unlock(&mx);
     close(sock);
     return NULL;
 }
+
+
 
 /* ---------- hilo consola del servidor ---------- */
 void *thr_console(void *arg){

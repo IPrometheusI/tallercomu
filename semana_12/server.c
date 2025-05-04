@@ -58,12 +58,16 @@ static void banner(void){
 static void sigint_srv(int sig)
 {
     (void)sig;
-    pthread_mutex_lock(&mx);
+    static const char down[] = "SERVER_DOWN\n";
     for (int i = 0; i < NUM_CLIENTES; i++)
-        if (cli_fd[i]) send(cli_fd[i], "SERVER_DOWN\n", 12, 0);
-    pthread_mutex_unlock(&mx);
-    puts("\n[SERVER] Apagando por Ctrl‑C…");
-    exit(0);
+        if (cli_fd[i])                        /* write() es seguro       */
+            write(cli_fd[i], down, sizeof(down) - 1);
+
+    /* Mensaje local en stderr */
+    static const char bye[] = "\n[SERVER] Apagando por Ctrl‑C…\n";
+    write(STDERR_FILENO, bye, sizeof(bye) - 1);
+
+    _exit(0); 
 }
 
 

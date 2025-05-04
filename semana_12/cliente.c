@@ -48,6 +48,13 @@ static void mostrar_linea(const char *s)
     fflush(stdout);
 }
 
+static void bye_and_quit(const char *msg)
+{
+    printf("\n< %s\n", msg);
+    fflush(stdout);
+    raise(SIGINT);                 /* emula Ctrl‑C */
+}
+
 
 /* ---------- hilo recepción ---------- */
 void *thr_recv(void *arg)
@@ -57,8 +64,26 @@ void *thr_recv(void *arg)
 
     while (running) {
         int n = recv(fd, buf, BUFFER_SIZE, 0);
-        if (n <= 0) break;
+        if (n <= 0) {
+            bye_and_quit("Servidor desconectado");
+            break;
+        }
+
         buf[n] = '\0';
+
+
+        /* --- servidor ordena salir --- */
+        if (!strncmp(buf, "EXIT", 4)) {
+            bye_and_quit("El servidor solicitó desconexión");
+            break;
+        }
+        /* --- servidor se apaga --- */
+        if (!strncmp(buf, "SERVER_DOWN", 11)) {
+            bye_and_quit("Servidor desconectado");
+            break;
+        }
+
+
 
         /* --- rol asignado --- */
         if (!strncmp(buf, "ROLE ", 5)) {

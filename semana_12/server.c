@@ -17,6 +17,8 @@
 #define NUM_CLIENTES   3          /* A, B, C */
 
 volatile sig_atomic_t running = 1;
+static volatile char srv_dest = '*';   /* ‘*’ = broadcast */
+
 
 /* sockets A/B/C y tablas de ocupación & destino */
 int cli_fd [NUM_CLIENTES] = {0};
@@ -51,6 +53,19 @@ static void banner(void){
     for(int i=0;i<NUM_CLIENTES;i++)
         printf(" %c: %s\n",'A'+i, ocupado[i]?"conectado":"libre");
 }
+
+
+static void sigint_srv(int sig)
+{
+    (void)sig;
+    pthread_mutex_lock(&mx);
+    for (int i = 0; i < NUM_CLIENTES; i++)
+        if (cli_fd[i]) send(cli_fd[i], "SERVER_DOWN\n", 12, 0);
+    pthread_mutex_unlock(&mx);
+    puts("\n[SERVER] Apagando por Ctrl‑C…");
+    exit(0);
+}
+
 
 /* ---------- hilo de recepción por cliente ---------- */
 void *thr_recv(void *arg)
@@ -183,26 +198,53 @@ fin:
 
 
 /* ---------- hilo consola del servidor ---------- */
-void *thr_console(void *arg){
+void *thr_console(void *arg)
+{
     (void)arg;
     char line[BUFFER_SIZE];
+    while (fgets(line, sizeof line, stdin)) {
+        line[strcspn(line, "\n")] = '\0';      /* quita '\n' */
 
-    while(running){
-        printf("Enviar: "); fflush(stdout);
-        if(!fgets(line,sizeof line,stdin)) break;
-
-        if(strlen(line)>=2 && line[1]=='_'){
-            int idx = toupper(line[0])-'A';
-            if(idx>=0&&idx<NUM_CLIENTES && cli_fd[idx])
-                send(cli_fd[idx], line+2, strlen(line+2), 0);
-        }else{
-            pthread_mutex_lock(&mx);
-            for(int i=0;i<NUM_CLIENTES;i++)
-                if(cli_fd[i])
-                    send(cli_fd[i], line, strlen(line), 0);
-            pthread_mutex_unlock(&mx);
+        /* --- comandos destino --- */
+        if (!strcmp(line, "/A") || !strcmp(line, "/B") || !strcmp(line, "/C")) {
+            srv_dest = toupper(line[1]);
+            printf("[SERVER] Destino → %c\n", srv_dest);
+            continue;
         }
-        if(!strncmp(line,"exit",4)) running = 0;
+        if (!strcmp(line, "/ALL") || !strcmp(line, "/*")) {
+            srv_dest = '*';  puts("[SERVER] Destino → TODOS");
+            continue;
+        }
+
+        /* --- /exit ---  (mata al destino actual o a todos) */
+        if (!strcmp(line, "/exit")) {
+            pthread_mutex_lock(&mx);
+            if (srv_dest == '*') {
+                for (int i = 0; i < NUM_CLIENTES; i++)
+                    if (cli_fd[i]) send(cli_fd[i], "EXIT\n", 5, 0);
+            } else {
+                int idx = srv_dest - 'A';
+                if (idx >= 0 && idx < NUM_CLIENTES && cli_fd[idx])
+                    send(cli_fd[idx], "EXIT\n", 5, 0);
+            }
+            pthread_mutex_unlock(&mx);
+            continue;
+        }
+
+        /* --- texto normal desde el servidor --- */
+        pthread_mutex_lock(&mx);
+        if (srv_dest == '*') {                                  /* broadcast */
+            for (int i = 0; i < NUM_CLIENTES; i++)
+                if (cli_fd[i]) send(cli_fd[i], line, strlen(line), 0);
+        } else {                                                /* a uno solo */
+            int idx = srv_dest - 'A';
+            if (idx >= 0 && idx < NUM_CLIENTES && cli_fd[idx]) {
+                char msg[BUFFER_SIZE + 3];
+                snprintf(msg, sizeof msg, "%c_%s", srv_dest, line);
+                send(cli_fd[idx], msg, strlen(msg), 0);
+            }
+        }
+        pthread_mutex_unlock(&mx);
     }
     return NULL;
 }
@@ -210,6 +252,8 @@ void *thr_console(void *arg){
 /* ---------- main ---------- */
 int main(void){
     signal(SIGPIPE,SIG_IGN);
+    signal(SIGINT, sigint_srv);
+
 
     int srv = socket(AF_INET,SOCK_STREAM,0);
     int opt = 1; setsockopt(srv,SOL_SOCKET,SO_REUSEADDR,&opt,sizeof opt);

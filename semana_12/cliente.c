@@ -98,7 +98,6 @@ void *thr_recv(void *arg)
         /* --- texto normal --- */
         printf("\n< %sEnviar: ", buf);
         fflush(stdout);
-        if (!strncmp(buf, "exit", 4)) running = 0;
     }
 fin:
     return NULL;
@@ -155,8 +154,19 @@ void *thr_send(void *arg){
         /* texto normal – se envía como "<dest>_mensaje" */
         /* órdenes que empiezan con '/' ya se procesaron arriba;
        si llega aquí y empieza con '/', simplemente la ignoramos */
-        if(line[0] == '/')
-            continue;
+        if(line[0] == '/'){
+
+        /* ---------- /exit ---------- */
+        if (!strcmp(line, "/exit")) {
+            send(fd, "EXIT\n", 5, 0);   /* avisa al servidor */
+            printf("Saliendo…\n");
+            fflush(stdout);
+            raise(SIGINT);              /* simula Ctrl‑C */
+            break;                      /* nunca llega, por el SIGINT */
+        }
+
+
+        }
 
         char tx[BUFFER_SIZE+3];
         snprintf(tx,sizeof tx,"%c_%s",current_dest,line);

@@ -129,6 +129,18 @@ void *thr_recv(void *arg)
             continue;
         }
 
+        /* --- aviso de salida de un cliente --- */
+        if (!strncmp(buf, "EXIT", 4)) {
+            char who = '?';
+            pthread_mutex_lock(&mx);
+            for (int i = 0; i < NUM_CLIENTES; i++)
+                if (cli_fd[i] == sock) { who = 'A' + i; break; }
+            pthread_mutex_unlock(&mx);
+            if (who != '?')
+                printf(">> Cliente %c se desconectó\n", who);
+            goto fin;        /* cierra socket y limpia tablas */
+        }
+
         /* --- texto con prefijo X_  (A_, B_, C_) --- */
         if (n >= 2 && buf[1] == '_' &&
             toupper(buf[0]) >= 'A' && toupper(buf[0]) <= 'C') {
@@ -155,7 +167,6 @@ void *thr_recv(void *arg)
                 send(cli_fd[i], buf, n, 0);
         pthread_mutex_unlock(&mx);
 
-        if (!strncmp(buf, "exit", 4)) running = 0;
     }
 
 fin:

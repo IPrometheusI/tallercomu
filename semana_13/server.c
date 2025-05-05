@@ -65,7 +65,9 @@ static void sigint_srv(int sig){
     const char down[] = "SERVER_DOWN\n";
     for(int i=0;i<NUM_CLIENTES;i++)
         if(cli[i].sock) write(cli[i].sock,down,sizeof down-1);
-    write(STDERR_FILENO,"\n[SERVER] Apagando…\n",20);
+    const char bye[] = "\n[SERVER] Apagando…\n";
+    write(STDERR_FILENO, bye, sizeof bye - 1);
+    fflush(stdout);    
     _exit(0);
 }
 
@@ -88,6 +90,13 @@ static void *thr_client(void *arg){
         int n=recv(fd,buf,BUFFER_SIZE,0);
         if(n<=0) break;
         buf[n]='\0';
+
+        /* --- cliente pide salir --- */
+        if(!strncmp(buf,"EXIT",4)){
+            safe_send(fd,"EXIT\n");      /* eco opcional */
+            break;                       /* salimos y cerramos sock */
+        }
+
 
         /* ------------------- fase Auth ------------------- */
         if(!c->logged){
@@ -201,17 +210,54 @@ static void *thr_client(void *arg){
 
 /* ---------- hilo consola ---------- */
 void *thr_console(void *arg){
-    char line[BUFFER_SIZE];
     (void)arg;
+    char line[BUFFER_SIZE];
     while(fgets(line,sizeof line,stdin)){
         line[strcspn(line,"\n")] = '\0';
-        /* destinos A/B/C/TODOS igual que antes… */
-        /* /exit envía EXIT\n igual que antes…   */
-        /* texto normal usa srv_dest, igual.     */
-        /* (código de consola anterior se puede reutilizar)*/
+
+        /* destino /A /B /C */
+        if(!strcmp(line,"/A")||!strcmp(line,"/B")||!strcmp(line,"/C")){
+            srv_dest = toupper(line[1]);
+            printf("[SERVER] Destino → %c\n", srv_dest);
+            continue;
+        }
+        // /ALL  o /*  */
+        if(!strcmp(line,"/ALL")||!strcmp(line,"/*")){
+            srv_dest='*'; puts("[SERVER] Destino → TODOS");
+            continue;
+        }
+        /* /exit  (kick) */
+        if(!strcmp(line,"/exit")){
+            pthread_mutex_lock(&mx);
+            if(srv_dest=='*'){
+                for(int i=0;i<NUM_CLIENTES;i++)
+                    if(cli[i].sock) safe_send(cli[i].sock,"EXIT\n");
+            }else{
+                int idx=srv_dest-'A';
+                if(idx>=0&&idx<NUM_CLIENTES&&cli[idx].sock)
+                    safe_send(cli[idx].sock,"EXIT\n");
+            }
+            pthread_mutex_unlock(&mx);
+            continue;
+        }
+        /* texto normal */
+        pthread_mutex_lock(&mx);
+        if(srv_dest=='*'){
+            for(int i=0;i<NUM_CLIENTES;i++)
+                if(cli[i].sock) safe_send(cli[i].sock,line);
+        }else{
+            int idx=srv_dest-'A';
+            if(idx>=0&&idx<NUM_CLIENTES&&cli[idx].sock){
+                char msg[BUFFER_SIZE+3];
+                snprintf(msg,sizeof msg,"%c_%s",srv_dest,line);
+                safe_send(cli[idx].sock,msg);
+            }
+        }
+        pthread_mutex_unlock(&mx);
     }
     return NULL;
 }
+
 
 /* ---------- main ---------- */
 int main(void){
@@ -241,6 +287,10 @@ int main(void){
             if(!cli[i].sock){ idx=i; break; }
         if(idx!=-1){
             cli[idx].sock=cfd; cli[idx].rol='A'+idx; cli[idx].logged=0;
+            /* ---> manda el rol al cliente justo al conectar */
+            char rolemsg[16];
+            snprintf(rolemsg,sizeof rolemsg,"ROLE %c\n", 'A'+idx);
+            safe_send(cfd, rolemsg);
         }
         pthread_mutex_unlock(&mx);
 

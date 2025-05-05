@@ -76,9 +76,13 @@ void *thr_recv(void *arg){
             continue;
         }
         if(!strncmp(buf,"LOGIN_ERR",9)){
-            mostrar_linea("< Login falló. Usuario/contraseña inválidos.");
-            continue;
+            printf("\n< Login falló. Usuario/contraseña inválidos.\n"
+                   "--- Digite la opción deseada ---\n"
+                   "1-Login\n2-Registrarse\n> ");
+            fflush(stdout);
+            continue;   /* seguimos en modo autenticación */
         }
+
         if(!strncmp(buf,"REG_OK",6)){
             sscanf(buf,"REG_OK %lld",&saldo_cur);
             logged_in = 1; need_buy = 0;
@@ -87,7 +91,10 @@ void *thr_recv(void *arg){
             continue;
         }
         if(!strncmp(buf,"REG_ERR",7)){
-            mostrar_linea("< Registro falló. Usuario ya existe.");
+            printf("\n< Registro falló. Usuario ya existe.\n"
+                   "--- Digite la opción deseada ---\n"
+                   "1-Login\n2-Registrarse\n> ");
+            fflush(stdout);
             continue;
         }
         if(!strncmp(buf,"NO_SALDO",8)){
@@ -137,8 +144,11 @@ void *thr_recv(void *arg){
             printf("\nEnviar: "); fflush(stdout); continue;
         }
 
-        /* --- texto normal --- */
-        mostrar_linea(buf);
+        /* --- texto normal (solo si ya está logueado) --- */
+        if(logged_in)
+            mostrar_linea(buf);
+        /* Si no está logueado, ignoramos cualquier otra línea */
+
     }
 fin: return NULL;
 }

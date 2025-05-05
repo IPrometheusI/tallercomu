@@ -182,14 +182,60 @@ static void *thr_client(void *arg){
             continue;
         }
 
-        /* TIFF o broadcast */
+        /* ------------------- TIFF ------------------- */
         if(is_tiff){
-            /* cobrar al emisor después de reenviar como antes */
-            /* ... código TIFF existente sin cambio ...  (omitido por espacio) */
-            c->saldo -= costo;
-            db_update_saldo(db,c->nombre,c->saldo);
+            char d; long sz; char fname[128];
+
+            /* separa cabecera y binario */
+            char *nl = memchr(buf, '\n', n);
+            int  hdr_len = nl ? (nl - buf) + 1 : n;   /* incluye el '\n' */
+
+            if(sscanf(buf, "TIFF_INCOMING %c %ld %127s", &d, &sz, fname) == 3){
+                unsigned char *ibuf = malloc(sz);
+                if(!ibuf) continue;                 /* sin memoria → ignora */
+
+                long rec = 0;
+                if(n > hdr_len){                    /* parte del binario ya llegó */
+                    int ya = n - hdr_len;
+                    memcpy(ibuf, buf + hdr_len, ya);
+                    rec = ya;
+                }
+                while(rec < sz){                    /* completa recepción */
+                    int r = recv(fd, ibuf + rec, sz - rec, 0);
+                    if(r <= 0){ free(ibuf); goto cerrar; }
+                    rec += r;
+                }
+
+                /* socket destino */
+                int didx = toupper(d) - 'A';
+                int dfd  = 0;
+                pthread_mutex_lock(&mx);
+                if(didx >= 0 && didx < NUM_CLIENTES) dfd = cli[didx].sock;
+                pthread_mutex_unlock(&mx);
+
+                if(dfd){
+                    char head[256];
+                    snprintf(head,sizeof head,
+                             "TIFF_INCOMING %ld %s\n", sz, fname);
+                    safe_send(dfd, head);           /* envía cabecera */
+
+                    /* envía la imagen */
+                    long sent = 0;
+                    while(sent < sz){
+                        int s = send(dfd, ibuf + sent, sz - sent, 0);
+                        if(s <= 0) break;
+                        sent += s;
+                    }
+                }
+                free(ibuf);
+
+                /* cobra 5 créditos */
+                c->saldo -= 5;
+                db_update_saldo(db, c->nombre, c->saldo);
+            }
             continue;
         }
+
 
         /* broadcast (sin prefijo) */
         pthread_mutex_lock(&mx);
@@ -199,7 +245,8 @@ static void *thr_client(void *arg){
         c->saldo -= costo;
         db_update_saldo(db,c->nombre,c->saldo);
     }
-
+    
+    cerrar:
     close(fd);
     pthread_mutex_lock(&mx);
     cli[idx].sock = 0; cli[idx].logged=0; cli[idx].nombre[0]='\0';

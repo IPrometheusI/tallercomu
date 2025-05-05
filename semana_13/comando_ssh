@@ -1,4 +1,5 @@
 /*-------------Comando SSH para entrar a la instancia de mariaDB----------*/
+
 ssh -i mariaDB_key.pem ubuntu@18.191.166.96
 
 scp -i mariaDB_key.pem <archivo> ubuntu@18.191.166.96:~/

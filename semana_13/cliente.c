@@ -71,7 +71,8 @@ void *thr_recv(void *arg){
         if(!strncmp(buf,"LOGIN_OK",8)){
             sscanf(buf,"LOGIN_OK %lld",&saldo_cur);
             logged_in = 1; need_buy = 0;
-            printf("\n[Login correcto] Saldo: %lld\n",saldo_cur);
+            printf("\n[Login correcto] Saldo: %lld  (Rol %c)\n",
+            saldo_cur, my_role);
             continue;
         }
         if(!strncmp(buf,"LOGIN_ERR",9)){
@@ -81,7 +82,8 @@ void *thr_recv(void *arg){
         if(!strncmp(buf,"REG_OK",6)){
             sscanf(buf,"REG_OK %lld",&saldo_cur);
             logged_in = 1; need_buy = 0;
-            printf("\n[Registro correcto] Saldo inicial: %lld\n",saldo_cur);
+            printf("\n[Registro correcto] Saldo inicial: %lld  (Rol %c)\n",
+            saldo_cur, my_role);
             continue;
         }
         if(!strncmp(buf,"REG_ERR",7)){
@@ -178,6 +180,9 @@ void *thr_send(void *arg){
         }
         /* Espera a que el hilo RX cambie logged_in */
         if(logged_in) in_auth = 0;
+        /* ──► Espera la respuesta del servidor antes de volver a leer stdin */
+        while(running && !logged_in) usleep(100000);   /* 0.1s */
+        in_auth = 0;         /* salimos del menú */
     }
 
     /* --- fase de chat normal --- */

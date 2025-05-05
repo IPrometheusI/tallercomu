@@ -15,11 +15,11 @@ MYSQL *db_connect(const char *host,
 
 /* --- Operaciones de usuario -------------------------- */
 /* return 0 = OK, 1 = usuario/pass incorrectos, -1 = error DB */
-int  db_login   (MYSQL *c, const char *nombre, const char *pass, int *saldo);
+int  db_login   (MYSQL *c, const char *nombre, const char *pass, long long *saldo);
 /* return 0 = OK, 1062 = duplicado, -1 = error DB genérico */
-int  db_register(MYSQL *c, const char *nombre, const char *pass, int saldo);
+int  db_register(MYSQL *c, const char *nombre, const char *pass, long long saldo);
 /* return 0 = OK, -1 = error DB */
-int  db_update_saldo(MYSQL *c, const char *nombre, int nuevoSaldo);
+int  db_update_saldo(MYSQL *c, const char *nombre, long long nuevoSaldo);
 
 /* --- Limpieza ---------------------------------------- */
 void db_close(MYSQL *c);

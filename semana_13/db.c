@@ -32,7 +32,7 @@ MYSQL *db_connect(const char *host,
 }
 
 /*--------------------------------------------------------------------*/
-int db_login(MYSQL *c, const char *nombre, const char *pass, int *saldo)
+int db_login(MYSQL *c, const char *nombre, const char *pass, long long *saldo)
 {
     char q[256];
     snprintf(q, sizeof q,
@@ -61,12 +61,12 @@ int db_login(MYSQL *c, const char *nombre, const char *pass, int *saldo)
 }
 
 /*--------------------------------------------------------------------*/
-int db_register(MYSQL *c, const char *nombre, const char *pass, int saldo)
+int db_register(MYSQL *c, const char *nombre, const char *pass, long long saldo)
 {
     char q[256];
     snprintf(q, sizeof q,
              "INSERT INTO usuario(nombre, contrasena, saldo) "
-             "VALUES('%s','%s',%d)", nombre, pass, saldo);
+             "VALUES('%s','%s',%lld)", nombre, pass, saldo);
 
     if (mysql_query(c, q)) {
         unsigned int err = mysql_errno(c);
@@ -79,11 +79,11 @@ int db_register(MYSQL *c, const char *nombre, const char *pass, int saldo)
 }
 
 /*--------------------------------------------------------------------*/
-int db_update_saldo(MYSQL *c, const char *nombre, int nuevoSaldo)
+int db_update_saldo(MYSQL *c, const char *nombre, long long nuevoSaldo)
 {
     char q[256];
     snprintf(q, sizeof q,
-             "UPDATE usuario SET saldo=%d WHERE nombre='%s'",
+             "UPDATE usuario SET saldo=%lld WHERE nombre='%s'",
              nuevoSaldo, nombre);
 
     if (mysql_query(c, q)) {

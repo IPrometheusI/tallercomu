@@ -27,7 +27,7 @@ static volatile char  srv_dest = '*'; /* ‘*’ = broadcast */
 typedef struct {
     int   sock;
     char  nombre[64];
-    int   saldo;
+    long long   saldo;
     char  rol;     /* A/B/C */
     int   logged;  /* 0 = espera login, 1 = chat */
 } ClientInfo;
@@ -53,7 +53,7 @@ static void banner(void){
     puts("\nEstado:");
     for(int i=0;i<NUM_CLIENTES;i++){
         if(cli[i].sock)
-            printf(" %c: %s (saldo %d)\n",'A'+i,cli[i].nombre,cli[i].saldo);
+            printf(" %c: %s (saldo %lld)\n",'A'+i,cli[i].nombre,cli[i].saldo);
         else
             printf(" %c: libre\n",'A'+i);
     }
@@ -94,13 +94,13 @@ static void *thr_client(void *arg){
             if(!strncmp(buf,"LOGIN_REQ",9)){
                 char user[64],pass[64];
                 if(sscanf(buf,"LOGIN_REQ %63s %63s",user,pass)==2){
-                    int saldo;
+                    long long saldo;
                     int rc=db_login(db,user,pass,&saldo);
                     if(rc==0){          /* OK */
                         strncpy(c->nombre,user,sizeof c->nombre);
                         c->saldo = saldo;
                         c->logged=1;
-                        char ok[64]; snprintf(ok,sizeof ok,"LOGIN_OK %d\n",saldo);
+                        char ok[64]; snprintf(ok,sizeof ok,"LOGIN_OK %lld\n",saldo);
                         safe_send(fd,ok);
                     }else{
                         safe_send(fd,"LOGIN_ERR\n");
@@ -126,15 +126,15 @@ static void *thr_client(void *arg){
 
         /* ------------------- comandos de saldo ------------------- */
         if(!strncmp(buf,"SALDO_REQ",9)){
-            char msg[32]; snprintf(msg,sizeof msg,"SALDO_RESP %d\n",c->saldo);
+            char msg[64]; snprintf(msg,sizeof msg,"SALDO_RESP %lld\n",c->saldo);
             safe_send(fd,msg); continue;
         }
         if(!strncmp(buf,"BUY_REQ",7)){
-            int cant=atoi(buf+8);
+            long long cant=atoll(buf+8);
             if(cant==5||cant==10||cant==25||cant==50||cant==100){
                 c->saldo += cant;
                 db_update_saldo(db,c->nombre,c->saldo);
-                char ok[32]; snprintf(ok,sizeof ok,"BUY_OK %d\n",c->saldo);
+                char ok[64]; snprintf(ok,sizeof ok,"BUY_OK %lld\n",c->saldo);
                 safe_send(fd,ok);
             }else safe_send(fd,"BUY_MENU\n");
             continue;

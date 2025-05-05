@@ -20,7 +20,7 @@ volatile sig_atomic_t running = 1;
 char my_role      = '?';   /* A/B/C asignado por el servidor */
 char current_dest = 'A';   /* /dest                          */
 int  logged_in    = 0;     /* cambia a 1 tras LOGIN_OK       */
-int  saldo_cur    = 0;     /* saldo actual                   */
+long long  saldo_cur    = 0;     /* saldo actual                   */
 int  need_buy     = 0;     /* 1 si servidor dijo NO_SALDO    */
 
 /* ---------- utilidades TIFF ---------- */
@@ -69,9 +69,9 @@ void *thr_recv(void *arg){
             continue;
         }
         if(!strncmp(buf,"LOGIN_OK",8)){
-            sscanf(buf,"LOGIN_OK %d",&saldo_cur);
+            sscanf(buf,"LOGIN_OK %lld",&saldo_cur);
             logged_in = 1; need_buy = 0;
-            printf("\n[Login correcto] Saldo: %d\n",saldo_cur);
+            printf("\n[Login correcto] Saldo: %lld\n",saldo_cur);
             continue;
         }
         if(!strncmp(buf,"LOGIN_ERR",9)){
@@ -79,9 +79,9 @@ void *thr_recv(void *arg){
             continue;
         }
         if(!strncmp(buf,"REG_OK",6)){
-            sscanf(buf,"REG_OK %d",&saldo_cur);
+            sscanf(buf,"REG_OK %lld",&saldo_cur);
             logged_in = 1; need_buy = 0;
-            printf("\n[Registro correcto] Saldo inicial: %d\n",saldo_cur);
+            printf("\n[Registro correcto] Saldo inicial: %lld\n",saldo_cur);
             continue;
         }
         if(!strncmp(buf,"REG_ERR",7)){
@@ -99,15 +99,15 @@ void *thr_recv(void *arg){
             continue;
         }
         if(!strncmp(buf,"BUY_OK",6)){
-            sscanf(buf,"BUY_OK %d",&saldo_cur);
+            sscanf(buf,"BUY_OK %lld",&saldo_cur);
             need_buy = 0;
-            printf("\n[Compra exitosa] Nuevo saldo: %d\nEnviar: ",saldo_cur);
+            printf("\n[Compra exitosa] Nuevo saldo: %lld\nEnviar: ",saldo_cur);
             fflush(stdout);
             continue;
         }
         if(!strncmp(buf,"SALDO_RESP",10)){
-            sscanf(buf,"SALDO_RESP %d",&saldo_cur);
-            printf("\n[Saldo] %d\nEnviar: ",saldo_cur); fflush(stdout);
+            sscanf(buf,"SALDO_RESP %lld",&saldo_cur);
+            printf("\n[Saldo] %lld\nEnviar: ",saldo_cur); fflush(stdout);
             continue;
         }
 

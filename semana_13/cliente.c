@@ -114,7 +114,7 @@ void *thr_recv(void *arg){
         }
         if(!strncmp(buf,"BUY_OK",6)){
             sscanf(buf,"BUY_OK %lld",&saldo_cur);
-            need_buy = 0;
+            if(saldo_cur > 0) need_buy = 0;
             printf("\n[Compra exitosa] Nuevo saldo: %lld\nEnviar: ",saldo_cur);
             fflush(stdout);
             continue;
@@ -124,7 +124,6 @@ void *thr_recv(void *arg){
             printf("\n[Saldo] %lld\nEnviar: ",saldo_cur); fflush(stdout);
             continue;
         }
-
         /* --- rol asignado --- */
         if(!strncmp(buf,"ROLE ",5)){
             my_role=toupper(buf[5]);
@@ -230,10 +229,10 @@ void *thr_send(void *arg){
         /* /buy N */
         if(!strncmp(line,"/buy ",5)){
             int qty=atoi(line+5);
-            if(qty==5||qty==10||qty==25||qty==50||qty==100){
+            if(qty > 0){
                 char msg[32]; snprintf(msg,sizeof msg,"BUY_REQ %d\n",qty);
                 send(fd,msg,strlen(msg),0);
-            }else puts("Cantidad inválida (5/10/25/50/100)");
+            }else puts("Cantidad inválida (debe ser > 0)");
             continue;
         }
 
@@ -246,6 +245,14 @@ void *thr_send(void *arg){
         }
 
         /* send_tiff X file */
+
+        /* bloquea si no tiene saldo positivo */
+        if(need_buy && line[0] != '/'){      /* permite /buy, /saldo, /who */
+            puts("Sin saldo. /buy primero."); continue;
+        }
+
+
+
         if(!strncmp(line,"send_tiff",9)){
             char dst,archivo[128];
             if(sscanf(line,"send_tiff %c %127s",&dst,archivo)==2){
@@ -260,8 +267,6 @@ void *thr_send(void *arg){
             puts("Uso: send_tiff <dest> <archivo>"); continue;
         }
 
-        /* bloquea si sin saldo */
-        if(need_buy){ puts("Sin saldo. Usa /buy."); continue; }
 
         /* texto normal */
         char tx[BUFFER_SIZE+3]; snprintf(tx,sizeof tx,"%c_%s",current_dest,line);

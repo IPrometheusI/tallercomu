@@ -19,6 +19,7 @@ volatile sig_atomic_t running = 1;
 
 char my_role      = '?';   /* A/B/C asignado por el servidor */
 char current_dest = 'A';   /* /dest                          */
+volatile int auth_state = 0; /* 0 = pendiente | 1 = OK | -1 = fallo */
 int  logged_in    = 0;     /* cambia a 1 tras LOGIN_OK       */
 long long  saldo_cur    = 0;     /* saldo actual                   */
 int  need_buy     = 0;     /* 1 si servidor dijo NO_SALDO    */
@@ -71,11 +72,13 @@ void *thr_recv(void *arg){
         if(!strncmp(buf,"LOGIN_OK",8)){
             sscanf(buf,"LOGIN_OK %lld",&saldo_cur);
             logged_in = 1; need_buy = 0;
+            auth_state = 1;
             printf("\n[Login correcto] Saldo: %lld  (Rol %c)\n",
             saldo_cur, my_role);
             continue;
         }
         if(!strncmp(buf,"LOGIN_ERR",9)){
+            auth_state = -1;
             printf("\n< Login falló. Usuario/contraseña inválidos.\n"
                    "--- Digite la opción deseada ---\n"
                    "1-Login\n2-Registrarse\n> ");
@@ -86,11 +89,13 @@ void *thr_recv(void *arg){
         if(!strncmp(buf,"REG_OK",6)){
             sscanf(buf,"REG_OK %lld",&saldo_cur);
             logged_in = 1; need_buy = 0;
+            auth_state = 1;
             printf("\n[Registro correcto] Saldo inicial: %lld  (Rol %c)\n",
             saldo_cur, my_role);
             continue;
         }
         if(!strncmp(buf,"REG_ERR",7)){
+            auth_state = -1;
             printf("\n< Registro falló. Usuario ya existe.\n"
                    "--- Digite la opción deseada ---\n"
                    "1-Login\n2-Registrarse\n> ");
@@ -178,6 +183,7 @@ void *thr_send(void *arg){
             char msg[256];
             snprintf(msg,sizeof msg,"LOGIN_REQ %s %s\n",user,pass);
             send(fd,msg,strlen(msg),0);
+            auth_state = 0;                 /* espera respuesta */
         }else if(!strcmp(line,"2")){
             char user[64],pass[64];
             ask("Nuevo usuario: ",user,sizeof user);
@@ -185,15 +191,23 @@ void *thr_send(void *arg){
             char msg[256];
             snprintf(msg,sizeof msg,"REG_REQ %s %s\n",user,pass);
             send(fd,msg,strlen(msg),0);
+            auth_state = 0;
         }else{
             puts("Opción inválida (1 o 2).");
+            continue;
         }
-        /* Espera a que el hilo RX cambie logged_in */
-        if(logged_in) in_auth = 0;
-        /* ──► Espera la respuesta del servidor antes de volver a leer stdin */
-        while(running && !logged_in) usleep(100000);   /* 0.1s */
-        in_auth = 0;         /* salimos del menú */
+
+        /* Esperar respuesta del servidor */
+        while(running && auth_state == 0) usleep(100000);
+
+        if(auth_state == 1){      /* login OK → salimos del menú */
+            in_auth = 0;
+        }else if(auth_state == -1){
+            /* Falló: volver a mostrar menú (thr_recv ya lo imprimió) */
+            continue;
+        }
     }
+
 
     /* --- fase de chat normal --- */
     while(running){

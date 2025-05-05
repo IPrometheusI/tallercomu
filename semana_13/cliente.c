@@ -1,0 +1,270 @@
+/*************************************
+ * cliente_mariadb.c – Chat / TIFF / Login / Saldo
+ *************************************/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <pthread.h>
+#include <signal.h>
+#include <ctype.h>
+
+#define SERVER_IP   "3.16.47.34"
+#define SERVER_PORT 8080
+#define BUFFER_SIZE 4096
+
+volatile sig_atomic_t running = 1;
+
+char my_role      = '?';   /* A/B/C asignado por el servidor */
+char current_dest = 'A';   /* /dest                          */
+int  logged_in    = 0;     /* cambia a 1 tras LOGIN_OK       */
+int  saldo_cur    = 0;     /* saldo actual                   */
+int  need_buy     = 0;     /* 1 si servidor dijo NO_SALDO    */
+
+/* ---------- utilidades TIFF ---------- */
+unsigned char *file2buf(const char *p,long *tam){
+    FILE *fp=fopen(p,"rb"); if(!fp){perror("fopen");return NULL;}
+    fseek(fp,0,SEEK_END); long sz=ftell(fp); rewind(fp);
+    unsigned char *buf=malloc(sz); if(!buf){fclose(fp);return NULL;}
+    if(fread(buf,1,sz,fp)!=(size_t)sz){free(buf);fclose(fp);return NULL;}
+    fclose(fp); *tam=sz; return buf;
+}
+void buf2file_show(const char *o,const unsigned char *b,long t){
+    FILE *fp=fopen(o,"wb"); if(!fp){perror("fopen");return;}
+    fwrite(b,1,t,fp); fclose(fp);
+    char cmd[256]; snprintf(cmd,sizeof cmd,"xdg-open %s",o); system(cmd);
+}
+
+/* ---------- helpers de impresión ---------- */
+static void mostrar_linea(const char *s){
+    char tmp[BUFFER_SIZE+1];
+    strncpy(tmp,s,sizeof tmp); tmp[BUFFER_SIZE]='\0';
+    size_t l=strlen(tmp); if(l&&tmp[l-1]=='\n') tmp[l-1]='\0';
+    printf("\n%s\nEnviar: ",tmp); fflush(stdout);
+}
+static void bye_and_quit(const char *msg){
+    printf("\n< %s\n",msg); fflush(stdout); raise(SIGINT);
+}
+
+/* ---------- hilo recepción ---------- */
+void *thr_recv(void *arg){
+    int fd=*(int*)arg;
+    char buf[BUFFER_SIZE+1];
+
+    while(running){
+        int n=recv(fd,buf,BUFFER_SIZE,0);
+        if(n<=0){ bye_and_quit("Servidor desconectado"); break; }
+        buf[n]='\0';
+
+        /* señales de control */
+        if(!strncmp(buf,"EXIT",4)){ bye_and_quit("El servidor solicitó desconexión"); break; }
+        if(!strncmp(buf,"SERVER_DOWN",11)){ bye_and_quit("Servidor desconectado"); break; }
+
+        /* --- flujo de autenticación / saldo --- */
+        if(!strncmp(buf,"LOGIN_MENU",10)){
+            printf("\n--- Digite la opción deseada ---\n1-Login\n2-Registrarse\n> ");
+            fflush(stdout);
+            continue;
+        }
+        if(!strncmp(buf,"LOGIN_OK",8)){
+            sscanf(buf,"LOGIN_OK %d",&saldo_cur);
+            logged_in = 1; need_buy = 0;
+            printf("\n[Login correcto] Saldo: %d\n",saldo_cur);
+            continue;
+        }
+        if(!strncmp(buf,"LOGIN_ERR",9)){
+            mostrar_linea("< Login falló. Usuario/contraseña inválidos.");
+            continue;
+        }
+        if(!strncmp(buf,"REG_OK",6)){
+            sscanf(buf,"REG_OK %d",&saldo_cur);
+            logged_in = 1; need_buy = 0;
+            printf("\n[Registro correcto] Saldo inicial: %d\n",saldo_cur);
+            continue;
+        }
+        if(!strncmp(buf,"REG_ERR",7)){
+            mostrar_linea("< Registro falló. Usuario ya existe.");
+            continue;
+        }
+        if(!strncmp(buf,"NO_SALDO",8)){
+            need_buy = 1;
+            mostrar_linea("< Sin saldo. Usa /buy <5|10|25|50|100>");
+            continue;
+        }
+        if(!strncmp(buf,"BUY_MENU",8)){
+            printf("\n¿Cuánto saldo comprar? (5/10/25/50/100): ");
+            fflush(stdout);
+            continue;
+        }
+        if(!strncmp(buf,"BUY_OK",6)){
+            sscanf(buf,"BUY_OK %d",&saldo_cur);
+            need_buy = 0;
+            printf("\n[Compra exitosa] Nuevo saldo: %d\nEnviar: ",saldo_cur);
+            fflush(stdout);
+            continue;
+        }
+        if(!strncmp(buf,"SALDO_RESP",10)){
+            sscanf(buf,"SALDO_RESP %d",&saldo_cur);
+            printf("\n[Saldo] %d\nEnviar: ",saldo_cur); fflush(stdout);
+            continue;
+        }
+
+        /* --- rol asignado --- */
+        if(!strncmp(buf,"ROLE ",5)){
+            my_role=toupper(buf[5]);
+            printf("\n*** Eres el cliente %c ***\nEnviar: ",my_role);
+            fflush(stdout); continue;
+        }
+
+        /* --- respuesta WHO --- */
+        if(!strncmp(buf,"WHO ",4)){ mostrar_linea(buf); continue; }
+
+        /* --- recepción de TIFF --- */
+        if(!strncmp(buf,"TIFF_INCOMING",13)){
+            long sz; char name[128];
+            char *nl=memchr(buf,'\n',n);
+            int hdr_len=nl? (nl-buf)+1 : n;
+            if(sscanf(buf,"TIFF_INCOMING %ld %127s",&sz,name)==2){
+                unsigned char *ibuf=malloc(sz); if(!ibuf) goto fin;
+                long rec=0; if(n>hdr_len){ int ya=n-hdr_len; memcpy(ibuf,buf+hdr_len,ya); rec=ya; }
+                while(rec<sz){ int r=recv(fd,ibuf+rec,sz-rec,0); if(r<=0){free(ibuf);goto fin;} rec+=r; }
+                char out[256]; snprintf(out,sizeof out,"rec_%s",name); buf2file_show(out,ibuf,sz); free(ibuf);
+            }
+            printf("\nEnviar: "); fflush(stdout); continue;
+        }
+
+        /* --- texto normal --- */
+        mostrar_linea(buf);
+    }
+fin: return NULL;
+}
+
+/* ---------- utilidades de entrada segura ---------- */
+static void ask(const char *prompt,char *out,int max){
+    printf("%s",prompt); fflush(stdout);
+    if(!fgets(out,max,stdin)) out[0]='\0';
+    out[strcspn(out,"\n")]='\0';
+}
+
+/* ---------- hilo envío ---------- */
+void *thr_send(void *arg){
+    int fd=*(int*)arg;
+    char line[BUFFER_SIZE];
+
+    /* --- fase de login / registro --- */
+    int in_auth = 1;
+    while(in_auth && running){
+        if(!fgets(line,sizeof line,stdin)) break;
+        line[strcspn(line,"\n")]='\0';
+
+        if(!strcmp(line,"1")){
+            char user[64],pass[64];
+            ask("Usuario: ",user,sizeof user);
+            ask("Contraseña: ",pass,sizeof pass);
+            char msg[256];
+            snprintf(msg,sizeof msg,"LOGIN_REQ %s %s\n",user,pass);
+            send(fd,msg,strlen(msg),0);
+        }else if(!strcmp(line,"2")){
+            char user[64],pass[64];
+            ask("Nuevo usuario: ",user,sizeof user);
+            ask("Contraseña: ",pass,sizeof pass);
+            char msg[256];
+            snprintf(msg,sizeof msg,"REG_REQ %s %s\n",user,pass);
+            send(fd,msg,strlen(msg),0);
+        }else{
+            puts("Opción inválida (1 o 2).");
+        }
+        /* Espera a que el hilo RX cambie logged_in */
+        if(logged_in) in_auth = 0;
+    }
+
+    /* --- fase de chat normal --- */
+    while(running){
+        printf("Enviar: "); fflush(stdout);
+        if(!fgets(line,sizeof line,stdin)) break;
+        line[strcspn(line,"\n")]='\0';
+
+        /* /exit */
+        if(!strcmp(line,"/exit")){
+            send(fd,"EXIT\n",5,0); printf("Saliendo…\n");
+            raise(SIGINT); break;
+        }
+
+        /* /who */
+        if(!strcmp(line,"/who")){ send(fd,"WHO\n",4,0); continue; }
+
+        /* /saldo */
+        if(!strcmp(line,"/saldo")){ send(fd,"SALDO_REQ\n",10,0); continue; }
+
+        /* /buy N */
+        if(!strncmp(line,"/buy ",5)){
+            int qty=atoi(line+5);
+            if(qty==5||qty==10||qty==25||qty==50||qty==100){
+                char msg[32]; snprintf(msg,sizeof msg,"BUY_REQ %d\n",qty);
+                send(fd,msg,strlen(msg),0);
+            }else puts("Cantidad inválida (5/10/25/50/100)");
+            continue;
+        }
+
+        /* /dest X */
+        if(!strncmp(line,"/dest ",6)){
+            char d=toupper(line[6]);
+            if(d=='A'||d=='B'||d=='C'){ current_dest=d; printf("Destino cambiado a %c\n",d); }
+            else puts("Destino inválido (A, B o C)");
+            continue;
+        }
+
+        /* send_tiff X file */
+        if(!strncmp(line,"send_tiff",9)){
+            char dst,archivo[128];
+            if(sscanf(line,"send_tiff %c %127s",&dst,archivo)==2){
+                if(need_buy){ puts("Sin saldo. /buy primero."); continue; }
+                long sz; unsigned char *ibuf=file2buf(archivo,&sz);
+                if(!ibuf){ puts("No se pudo abrir el archivo"); continue; }
+                char head[256]; snprintf(head,sizeof head,"TIFF_INCOMING %c %ld %s\n",dst,sz,archivo);
+                send(fd,head,strlen(head),0);
+                long sent=0; while(sent<sz){ int s=send(fd,ibuf+sent,sz-sent,0); if(s<=0)break; sent+=s; }
+                free(ibuf); continue;
+            }
+            puts("Uso: send_tiff <dest> <archivo>"); continue;
+        }
+
+        /* bloquea si sin saldo */
+        if(need_buy){ puts("Sin saldo. Usa /buy."); continue; }
+
+        /* texto normal */
+        char tx[BUFFER_SIZE+3]; snprintf(tx,sizeof tx,"%c_%s",current_dest,line);
+        send(fd,tx,strlen(tx),0);
+    }
+    return NULL;
+}
+
+/* ---------- main ---------- */
+int main(void){
+    signal(SIGPIPE,SIG_IGN);
+
+    int s=socket(AF_INET,SOCK_STREAM,0);
+    if(s<0){perror("socket");return 1;}
+
+    struct sockaddr_in sa={0};
+    sa.sin_family=AF_INET; sa.sin_port=htons(SERVER_PORT);
+    if(inet_pton(AF_INET,SERVER_IP,&sa.sin_addr)<=0){perror("inet_pton");close(s);return 1;}
+
+    if(connect(s,(void*)&sa,sizeof sa)<0){perror("connect");close(s);return 1;}
+    puts("Conectado.\n");
+
+    int *p=malloc(sizeof(int)); if(!p){perror("malloc");close(s);return 1;}
+    *p=s;
+
+    pthread_t hRx,hTx;
+    pthread_create(&hRx,NULL,thr_recv,p);
+    pthread_create(&hTx,NULL,thr_send,p);
+
+    pthread_join(hRx,NULL);
+    pthread_join(hTx,NULL);
+
+    free(p); close(s);
+    return 0;
+}

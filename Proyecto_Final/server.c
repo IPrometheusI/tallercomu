@@ -334,7 +334,7 @@ int main(void){
     signal(SIGINT, sigint_srv);
 
     /* conectar a MariaDB */
-    db = db_connect("18.191.166.96","riveracom","covid","chatdb",3306);
+    db = db_connect("3.148.129.154","riveracom","covid","chatdb",3306);
     if(!db){ fprintf(stderr,"No se pudo conectar a DB\n"); return 1; }
 
     int srv = socket(AF_INET,SOCK_STREAM,0);

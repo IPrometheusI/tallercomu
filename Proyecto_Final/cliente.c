@@ -11,7 +11,7 @@
 #include <signal.h>
 #include <ctype.h>
 
-#define SERVER_IP   "3.16.47.34"
+#define SERVER_IP   "3.14.228.121"
 #define SERVER_PORT 8080
 #define BUFFER_SIZE 4096
 

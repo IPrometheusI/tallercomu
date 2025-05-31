@@ -1,0 +1,11 @@
+/*-------------Comando SSH para entrar a la instancia de mariaDB----------*/
+
+ssh -i mariaDB_key.pem ubuntu@18.191.166.96
+
+scp -i mariaDB_key.pem <archivo> ubuntu@18.191.166.96:~/
+
+
+/*-------------Comando SSH para entrar a la instancia del servidor----------*/
+
+ssh -i chat_wk12_key.pem ubuntu@3.16.47.34
+

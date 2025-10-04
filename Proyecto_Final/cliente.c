@@ -11,8 +11,8 @@
 #include <signal.h>
 #include <ctype.h>
 
-#define SERVER_IP   "3.14.228.121"
-#define SERVER_PORT 8080
+#define SERVER_IP   (getenv("SERVER_IP") ? getenv("SERVER_IP") : "localhost")
+#define SERVER_PORT (getenv("SERVER_PORT") ? atoi(getenv("SERVER_PORT")) : 8080)
 #define BUFFER_SIZE 4096
 
 volatile sig_atomic_t running = 1;

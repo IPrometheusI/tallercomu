@@ -334,7 +334,13 @@ int main(void){
     signal(SIGINT, sigint_srv);
 
     /* conectar a MariaDB */
-    db = db_connect("18.191.166.96","riveracom","covid","chatdb",3306);
+    const char *db_host = getenv("DB_HOST") ? getenv("DB_HOST") : "localhost";
+    const char *db_user = getenv("DB_USER") ? getenv("DB_USER") : "default_user";
+    const char *db_pass = getenv("DB_PASS") ? getenv("DB_PASS") : "default_pass";
+    const char *db_name = getenv("DB_NAME") ? getenv("DB_NAME") : "chatdb";
+    int db_port = getenv("DB_PORT") ? atoi(getenv("DB_PORT")) : 3306;
+
+    db = db_connect(db_host, db_user, db_pass, db_name, db_port);
     if(!db){ fprintf(stderr,"No se pudo conectar a DB\n"); return 1; }
 
     int srv = socket(AF_INET,SOCK_STREAM,0);

@@ -19,8 +19,8 @@
 /* Datos de acceso a MariaDB (si lo utilizas) */
 const char *DB_HOST = "172.24.75.154";
 //const char *DB_HOST = "192.168.16.203";
-const char *DB_USER = "yerbisvm";
-const char *DB_PASS = "covid";
+const char *DB_USER = getenv("DB_USER") ? getenv("DB_USER") : "default_user";
+const char *DB_PASS = getenv("DB_PASS") ? getenv("DB_PASS") : "default_pass";
 const char *DB_NAME = "tallercomu";
 
 #define Numero_clientes 3

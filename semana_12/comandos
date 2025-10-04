@@ -1,2 +1,0 @@
-ssh -i chat_wk12_key.pem ubuntu@3.16.47.34
-

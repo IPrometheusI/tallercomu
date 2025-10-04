@@ -17,8 +17,8 @@
 
 /* Datos de acceso a MariaDB */
 const char *DB_HOST = "172.20.10.12";
-const char *DB_USER = "yerbisvm";
-const char *DB_PASS = "covid";
+const char *DB_USER = getenv("DB_USER") ? getenv("DB_USER") : "default_user";
+const char *DB_PASS = getenv("DB_PASS") ? getenv("DB_PASS") : "default_pass";
 const char *DB_NAME = "tallercomu";
 
 /* Estructura para manejar clientes en hilos */

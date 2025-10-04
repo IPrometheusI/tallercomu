@@ -1,0 +1,53 @@
+# Archivos sensibles de seguridad
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.csr
+
+# Variables de entorno
+.env
+.env.local
+.env.production
+.env.staging
+
+# Credenciales y configuraciones
+config.ini
+secrets.txt
+credentials.json
+auth.json
+
+# Archivos de comandos con credenciales
+comando*
+*_commands
+ssh_*
+
+# Logs que pueden contener información sensible
+*.log
+logs/
+
+# Archivos temporales
+*.tmp
+*.temp
+*~
+
+# Compilados
+*.o
+*.out
+*.exe
+a.out
+
+# Directorios de dependencias
+node_modules/
+vendor/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Sistema operativo
+.DS_Store
+Thumbs.db

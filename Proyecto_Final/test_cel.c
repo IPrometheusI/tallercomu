@@ -10,7 +10,7 @@
 #include <pthread.h>
 #include <ctype.h>
 
-#define SERVER_IP   "172.24.70.116"  // IP del servidor
+#define SERVER_IP   (getenv("SERVER_IP") ? getenv("SERVER_IP") : "localhost")  // IP del servidor
 //#define SERVER_IP   "192.168.16.203"  // IP del servidor
 #define SERVER_PORT 8080
 #define BUFFER_SIZE 4096

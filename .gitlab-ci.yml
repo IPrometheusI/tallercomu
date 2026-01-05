@@ -5,14 +5,27 @@ stages:
 variables:
   DEBIAN_FRONTEND: noninteractive
 
+cache:
+  key: "$CI_JOB_NAME"
+  paths:
+    - .cache/apt/
+
 .linux_template: &linux_template
   stage: build
   before_script:
-    - apt-get update -y
-    - apt-get install -y --no-install-recommends build-essential pkg-config libmariadb-dev libmariadb-dev-compat
+    - mkdir -p .cache/apt/archives .cache/apt/lists/partial
+    - apt-get -o dir::state::lists=.cache/apt/lists -o dir::cache::archives=.cache/apt/archives update -y
+    - apt-get -o dir::state::lists=.cache/apt/lists -o dir::cache::archives=.cache/apt/archives install -y --no-install-recommends build-essential pkg-config libmariadb-dev libmariadb-dev-compat
   script:
     - make -C source
+    - mkdir -p ejecutables/$ARTIFACT_OS
+    - cp source/server source/cliente source/pi source/ubuntu source/cel ejecutables/$ARTIFACT_OS/
     - make -C source clean
+  artifacts:
+    name: "ejecutables-$ARTIFACT_OS-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - ejecutables/
+    expire_in: 1 week
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
 
@@ -20,8 +33,9 @@ lint:ubuntu:
   stage: lint
   image: ubuntu:22.04
   before_script:
-    - apt-get update -y
-    - apt-get install -y --no-install-recommends clang-format
+    - mkdir -p .cache/apt/archives .cache/apt/lists/partial
+    - apt-get -o dir::state::lists=.cache/apt/lists -o dir::cache::archives=.cache/apt/archives update -y
+    - apt-get -o dir::state::lists=.cache/apt/lists -o dir::cache::archives=.cache/apt/archives install -y --no-install-recommends clang-format
   script:
     - clang-format --dry-run --Werror source/*.c source/libs/*.c
   allow_failure: true
@@ -31,10 +45,14 @@ lint:ubuntu:
 build:ubuntu:
   image: ubuntu:22.04
   <<: *linux_template
+  variables:
+    ARTIFACT_OS: ubuntu
 
 build:debian:
   image: debian:bookworm
   <<: *linux_template
+  variables:
+    ARTIFACT_OS: debian
 
 build:macos:
   stage: build
@@ -45,4 +63,11 @@ build:macos:
   script:
     - cd source
     - make
+    - mkdir -p ../ejecutables/macos
+    - cp server cliente pi ubuntu cel ../ejecutables/macos/
     - make clean
+  artifacts:
+    name: "ejecutables-macos-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - ejecutables/
+    expire_in: 1 week

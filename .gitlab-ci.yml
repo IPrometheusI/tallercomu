@@ -53,27 +53,3 @@ build:debian:
   <<: *linux_template
   variables:
     ARTIFACT_OS: debian
-
-build:macos:
-  stage: build
-  tags:
-    - macos
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-  script:
-    - |
-      if ! command -v brew >/dev/null 2>&1; then
-        echo "brew no encontrado. Instala Homebrew en el runner macOS."
-        exit 1
-      fi
-    - brew list mariadb-connector-c >/dev/null 2>&1 || brew install mariadb-connector-c
-    - cd source
-    - make
-    - mkdir -p ../ejecutables/macos
-    - cp server cliente pi ubuntu cel ../ejecutables/macos/
-    - make clean
-  artifacts:
-    name: "ejecutables-macos-$CI_COMMIT_SHORT_SHA"
-    paths:
-      - ejecutables/
-    expire_in: 1 week

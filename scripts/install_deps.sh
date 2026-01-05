@@ -30,10 +30,10 @@ require_cmd() {
 
 install_linux_apt() {
   echo "Detectado: Debian/Ubuntu (APT)"
-  echo "Se instalarán: build-essential, make, pkg-config, libmariadb-dev"
+  echo "Se instalarán: build-essential, make, pkg-config, libmariadb-dev, nano"
   if confirm "¿Continuar con apt-get?"; then
     sudo apt-get update
-    sudo apt-get install -y build-essential make pkg-config libmariadb-dev
+    sudo apt-get install -y build-essential make pkg-config libmariadb-dev nano
   else
     echo "Instalación cancelada."
     return 1
@@ -54,9 +54,10 @@ install_macos_brew() {
     return 1
   fi
 
-  echo "Se instalarán: mariadb-connector-c, make (si falta)"
+  echo "Se instalarán: mariadb-connector-c, nano, make (si falta)"
   if confirm "¿Continuar con brew?"; then
     brew install mariadb-connector-c
+    brew install nano
     if ! require_cmd make; then
       brew install make
     fi
@@ -79,18 +80,19 @@ install_windows() {
   echo "Se intentará usar Chocolatey o winget si están disponibles."
 
   if require_cmd choco; then
-    echo "Se instalarán: mingw, make, mariadb-connector-c"
+    echo "Se instalarán: mingw, make, mariadb-connector-c, nano"
     if confirm "¿Continuar con Chocolatey?"; then
-      choco install -y mingw make mariadb-connector-c
+      choco install -y mingw make mariadb-connector-c nano
       return 0
     fi
   fi
 
   if require_cmd winget; then
-    echo "Se instalarán: MinGW y MariaDB Connector/C (si existen en winget)."
+    echo "Se instalarán: MinGW, MariaDB Connector/C y nano (si existen en winget)."
     if confirm "¿Continuar con winget?"; then
       winget install -e --id MSYS2.MSYS2 || true
       winget install -e --id MariaDB.MariaDB || true
+      winget install -e --id GNU.nano || true
       return 0
     fi
   fi
@@ -104,10 +106,10 @@ install_windows() {
 
 install_termux() {
   echo "Detectado: Android (Termux)"
-  echo "Se instalarán: clang, make, pkg-config, mariadb-connector-c"
+  echo "Se instalarán: clang, make, pkg-config, mariadb-connector-c, nano"
   if confirm "¿Continuar con pkg?"; then
     pkg update -y
-    pkg install -y clang make pkg-config mariadb-connector-c
+    pkg install -y clang make pkg-config mariadb-connector-c nano
   else
     echo "Instalación cancelada."
     return 1
@@ -116,13 +118,13 @@ install_termux() {
 
 install_alpine() {
   echo "Detectado: Alpine (apk)"
-  echo "Se instalarán: build-base, pkgconf, mariadb-connector-c-dev"
+  echo "Se instalarán: build-base, pkgconf, mariadb-connector-c-dev, nano"
   local apk_cmd="apk"
   if require_cmd sudo; then
     apk_cmd="sudo apk"
   fi
   if confirm "¿Continuar con apk?"; then
-    ${apk_cmd} add --no-cache build-base pkgconf mariadb-connector-c-dev
+    ${apk_cmd} add --no-cache build-base pkgconf mariadb-connector-c-dev nano
   else
     echo "Instalación cancelada."
     return 1

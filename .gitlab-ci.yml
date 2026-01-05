@@ -53,3 +53,21 @@ build:debian:
   <<: *linux_template
   variables:
     ARTIFACT_OS: debian
+
+build:alpine:
+  stage: build
+  image: alpine:3.19
+  before_script:
+    - apk add --no-cache build-base pkgconf mariadb-connector-c-dev nano
+  script:
+    - make -C source
+    - mkdir -p ejecutables/alpine
+    - cp source/server source/cliente source/pi source/ubuntu source/cel ejecutables/alpine/
+    - make -C source clean
+  artifacts:
+    name: "ejecutables-alpine-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - ejecutables/
+    expire_in: 1 week
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'

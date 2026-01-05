@@ -6,6 +6,7 @@ variables:
   DEBIAN_FRONTEND: noninteractive
 
 .linux_template: &linux_template
+  stage: build
   before_script:
     - apt-get update -y
     - apt-get install -y --no-install-recommends build-essential pkg-config libmariadb-dev libmariadb-dev-compat

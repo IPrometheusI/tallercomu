@@ -14,10 +14,6 @@
 
 #include "libs/crc16.h"
 
-
-
-
-
 #define SERVER_IP "0.0.0.0"
 #define PORT 8080
 #define BUFFER_SIZE 4096
@@ -26,14 +22,10 @@ int cel_fd;
 int rasp_fd;
 int pc_fd;
 
-
 typedef struct {
   int client_fd;
   struct sockaddr_in client_addr;
 } client_info_t;
-
-
-
 
 /*----------------------------
  * Function: imprimirBytesEnHex
@@ -141,12 +133,10 @@ void mostrarImagenDesdeBuffer(const char *nombreSalida,
   }
   printf("Archivo '%s' creado.\n", nombreSalida);
 
-
   char comando[256];
   snprintf(comando, sizeof(comando), "xdg-open %s", nombreSalida);
   system(comando);
 }
-
 
 /*----------------------------
  * Function: hex_encode
@@ -222,8 +212,7 @@ static int hex_decode(const char *in, size_t in_len, uint8_t *out) {
 static const char *MSG_REQ_CONN = "REQ_CONN";
 static const char *MSG_ACK_CONN = "ACK_CONN";
 static const char *MSG_RESUME = "MSG_RESUME";
-static const char *MSG_FAIL_COMM =
-    "FAIL_COMM";
+static const char *MSG_FAIL_COMM = "FAIL_COMM";
 
 #define PACKET_START 0x02
 #define PACKET_END 0x03
@@ -233,8 +222,6 @@ static const char *MSG_FAIL_COMM =
 #define MAX_ENTER 1024
 
 #define MAX_CONC (5 * 1024 * 1024)
-
-
 
 static int should_exit = 0;
 
@@ -447,9 +434,6 @@ int parsear_paquete(const uint8_t *buf, int len, uint16_t *out_id,
   return 0;
 }
 
-
-
-
 /*----------------------------
  * Function: leer_serial_no_bloqueante
  * ----------------------------
@@ -476,8 +460,6 @@ void leer_serial_no_bloqueante(int fd) {
 
   int direccion, length, val1, val2;
   char payload_ascii[512];
-
-
 
   if (sscanf(buf, "+OK\r\n+RCV=%d,%d,%511[^,],%d,%d", &direccion, &length,
              payload_ascii, &val1, &val2) == 5 ||
@@ -566,15 +548,10 @@ void leer_serial_no_bloqueante(int fd) {
                 char salida[256];
                 snprintf(salida, sizeof(salida), "%s", filename);
 
-
-
-
                 long tamano = sizeImg;
                 char dest;
                 char archivo[128];
                 strcpy(archivo, filename);
-
-
 
                 unsigned char *img_buffer = malloc(tamano);
                 if (img_buffer != NULL) {
@@ -590,7 +567,6 @@ void leer_serial_no_bloqueante(int fd) {
                          tamano, archivo);
 
                 send(cel_fd, header, strlen(header), 0);
-
 
                 long enviados = 0;
 
@@ -610,7 +586,6 @@ void leer_serial_no_bloqueante(int fd) {
                        "cliente%c\n",
                        archivo, enviados, dest);
                 return;
-
 
               } else {
                 printf("Tamaño inconsistente (esperado=%ld, real=%ld).\n",
@@ -640,9 +615,6 @@ void leer_serial_no_bloqueante(int fd) {
     }
   }
 }
-
-
-
 
 /*----------------------------
  * Function: enviar_fragmentado
@@ -700,7 +672,6 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
       perror("Error al escribir full_cmd");
       return -1;
     }
-
 
     int counter = 0;
     int max_resends = 10;
@@ -760,10 +731,6 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
   return 0;
 }
 
-
-
-
-
 /*----------------------------
  * Function: recibir_mensajes
  * ----------------------------
@@ -786,15 +753,11 @@ void recibir_mensajes(int sockfd) {
 
   if (bytes_received > 0) {
 
-
-
     if (strncmp(buffer, "TIFF_INCOMING ", 13) == 0) {
 
       char destChar;
       long size;
       char fileName[128];
-
-
 
       int n = sscanf(buffer, "TIFF_INCOMING %c %ld %127s", &destChar, &size,
                      fileName);
@@ -809,16 +772,12 @@ void recibir_mensajes(int sockfd) {
           return;
         }
 
-
         long total_recibidos = 0;
         while (total_recibidos < size) {
         again:
           ssize_t r = recv(sockfd, img_buffer + total_recibidos,
                            size - total_recibidos, 0);
           if (r <= 0) {
-
-
-
 
             goto again;
           }
@@ -827,8 +786,6 @@ void recibir_mensajes(int sockfd) {
 
         char salida[256];
         snprintf(salida, sizeof(salida), "%s", fileName);
-
-
 
         unsigned char *img_buf = malloc(size);
         if (img_buf != NULL) {
@@ -839,17 +796,10 @@ void recibir_mensajes(int sockfd) {
           return;
         }
 
-
-
-
-
         char reenvioHeader[256];
 
         snprintf(reenvioHeader, sizeof(reenvioHeader),
                  "TIFF_INCOMING %c %s %ld\n", destChar, fileName, size);
-
-
-
 
         long totalSize = strlen(reenvioHeader) + size;
         unsigned char *mensajeCompleto = malloc(totalSize);
@@ -878,7 +828,6 @@ void recibir_mensajes(int sockfd) {
       enviar_fragmentado(pc_fd, buffer, strlen(buffer));
     }
 
-
     if (strncmp(buffer, "EXIT", 4) == 0) {
       printf("\nCliente desconectado...\n");
       should_exit = 1;
@@ -886,9 +835,6 @@ void recibir_mensajes(int sockfd) {
     }
   }
 }
-
-
-
 
 /*----------------------------
  * Function: main
@@ -921,7 +867,6 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-
   if (enviar_comando_at(fd, "AT") < 0) {
     printf("El módulo no responde.\n");
     close(fd);
@@ -929,10 +874,8 @@ int main(int argc, char *argv[]) {
   }
   printf("Módulo listo.\n");
 
-
   enviar_comando_at(fd, "AT+RESET");
   sleep(1);
-
 
   char tmp[64];
   snprintf(tmp, sizeof(tmp), "AT+ADDRESS=%d", MY_ADDRESS);
@@ -950,14 +893,9 @@ int main(int argc, char *argv[]) {
     leer_serial_no_bloqueante(fd);
   }
 
-
-
-
-
   int server_fd;
   struct sockaddr_in server_addr, client_addr;
   socklen_t client_addr_len = sizeof(client_addr);
-
 
   server_fd = socket(AF_INET, SOCK_STREAM, 0);
   rasp_fd = server_fd;
@@ -967,12 +905,10 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-
   memset(&server_addr, 0, sizeof(server_addr));
   server_addr.sin_family = AF_INET;
   server_addr.sin_port = htons(PORT);
   server_addr.sin_addr.s_addr = INADDR_ANY;
-
 
   if (bind(server_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) <
       0) {
@@ -990,7 +926,6 @@ listen:
   }
 
   printf("Servidor escuchando en %s:%d...\n", SERVER_IP, PORT);
-
 
   int client_fd =
       accept(server_fd, (struct sockaddr *)&client_addr, &client_addr_len);
@@ -1014,7 +949,6 @@ listen:
   printf("\n-------Clientes conectados--------\n");
 
   while (1) {
-
 
     leer_serial_no_bloqueante(fd);
     if (should_exit) {

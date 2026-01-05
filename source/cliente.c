@@ -22,7 +22,6 @@ int logged_in = 0;
 long long saldo_cur = 0;
 int need_buy = 0;
 
-
 /*----------------------------
  * Function: file2buf
  * ----------------------------
@@ -84,7 +83,6 @@ void buf2file_show(const char *o, const unsigned char *b, long t) {
   system(cmd);
 }
 
-
 /*----------------------------
  * Function: mostrar_linea
  * ----------------------------
@@ -123,7 +121,6 @@ static void bye_and_quit(const char *msg) {
   raise(SIGINT);
 }
 
-
 /*----------------------------
  * Function: thr_recv
  * ----------------------------
@@ -146,7 +143,6 @@ void *thr_recv(void *arg) {
       break;
     }
     buf[n] = '\0';
-
 
     if (!strncmp(buf, "EXIT", 4)) {
       bye_and_quit("El servidor solicitó desconexión");
@@ -178,7 +174,6 @@ void *thr_recv(void *arg) {
         strcpy(buf, "");
       }
     }
-
 
     if (!strncmp(buf, "LOGIN_MENU", 10)) {
       printf("\n--- Digite la opción deseada ---\n1-Login\n2-Registrarse\n> ");
@@ -251,12 +246,10 @@ void *thr_recv(void *arg) {
       continue;
     }
 
-
     if (!strncmp(buf, "WHO ", 4)) {
       mostrar_linea(buf);
       continue;
     }
-
 
     if (!strncmp(buf, "TIFF_INCOMING", 13)) {
       long sz;
@@ -291,15 +284,12 @@ void *thr_recv(void *arg) {
       continue;
     }
 
-
     if (logged_in)
       mostrar_linea(buf);
-
   }
 fin:
   return NULL;
 }
-
 
 /*----------------------------
  * Function: ask
@@ -322,7 +312,6 @@ static void ask(const char *prompt, char *out, int max) {
   out[strcspn(out, "\n")] = '\0';
 }
 
-
 /*----------------------------
  * Function: thr_send
  * ----------------------------
@@ -337,7 +326,6 @@ static void ask(const char *prompt, char *out, int max) {
 void *thr_send(void *arg) {
   int fd = *(int *)arg;
   char line[BUFFER_SIZE];
-
 
   int in_auth = 1;
   while (in_auth && running) {
@@ -366,7 +354,6 @@ void *thr_send(void *arg) {
       continue;
     }
 
-
     while (running && auth_state == 0)
       usleep(100000);
 
@@ -378,14 +365,12 @@ void *thr_send(void *arg) {
     }
   }
 
-
   while (running) {
     printf("Enviar: ");
     fflush(stdout);
     if (!fgets(line, sizeof line, stdin))
       break;
     line[strcspn(line, "\n")] = '\0';
-
 
     if (!strcmp(line, "/exit")) {
       send(fd, "EXIT\n", 5, 0);
@@ -394,18 +379,15 @@ void *thr_send(void *arg) {
       break;
     }
 
-
     if (!strcmp(line, "/who")) {
       send(fd, "WHO\n", 4, 0);
       continue;
     }
 
-
     if (!strcmp(line, "/saldo")) {
       send(fd, "SALDO_REQ\n", 10, 0);
       continue;
     }
-
 
     if (!strncmp(line, "/buy ", 5)) {
       int qty = atoi(line + 5);
@@ -418,7 +400,6 @@ void *thr_send(void *arg) {
       continue;
     }
 
-
     if (!strncmp(line, "/dest ", 6)) {
       char d = toupper(line[6]);
       if (d == 'A' || d == 'B' || d == 'C') {
@@ -428,9 +409,6 @@ void *thr_send(void *arg) {
         puts("Destino inválido (A, B o C)");
       continue;
     }
-
-
-
 
     if (need_buy && line[0] != '/') {
       puts("Sin saldo. /buy primero.");
@@ -469,14 +447,12 @@ void *thr_send(void *arg) {
       continue;
     }
 
-
     char tx[BUFFER_SIZE + 3];
     snprintf(tx, sizeof tx, "%c_%s", current_dest, line);
     send(fd, tx, strlen(tx), 0);
   }
   return NULL;
 }
-
 
 /*----------------------------
  * Function: main

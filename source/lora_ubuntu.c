@@ -30,10 +30,6 @@ int logged_in = 0;
 long long saldo_cur = 0;
 int need_buy = 0;
 
-
-
-
-
 /*----------------------------
  * Function: imprimirBytesEnHex
  * ----------------------------
@@ -58,9 +54,6 @@ static void imprimirBytesEnHex(const unsigned char *buffer, long tamano,
   }
   printf("\n");
 }
-
-
-
 
 /*----------------------------
  * Function: hex_encode
@@ -133,12 +126,9 @@ static int hex_decode(const char *in, size_t in_len, uint8_t *out) {
   return out_len;
 }
 
-
 static const char *MSG_REQ_CONN = "REQ_CONN";
 static const char *MSG_ACK_CONN = "ACK_CONN";
-static const char *MSG_FAIL_COMM =
-    "FAIL_COMM";
-
+static const char *MSG_FAIL_COMM = "FAIL_COMM";
 
 #define PACKET_START 0x02
 #define PACKET_END 0x03
@@ -147,11 +137,7 @@ static const char *MSG_FAIL_COMM =
 #define BAR_LENGTH 40
 #define MAX_ENTER 1024
 
-
-
 #define MAX_CONC (5 * 1024 * 1024)
-
-
 
 static int should_exit = 0;
 
@@ -168,11 +154,6 @@ static const int DEST_ADDRESS = 2;
 
 static int ack_conn = 0;
 static int max_reintentos = 5;
-
-
-
-
-
 
 /*----------------------------
  * Function: configurar_puerto_serie
@@ -277,9 +258,6 @@ int enviar_comando_at(int fd, const char *cmd) {
   return -1;
 }
 
-
-
-
 /*----------------------------
  * Function: construir_paquete
  * ----------------------------
@@ -375,9 +353,6 @@ int parsear_paquete(const uint8_t *buf, int len, uint16_t *out_id,
   return 0;
 }
 
-
-
-
 /*----------------------------
  * Function: leer_serial_no_bloqueante
  * ----------------------------
@@ -451,12 +426,10 @@ static void leer_serial_no_bloqueante(int fd) {
           last_pkt = pid;
         }
 
-
         char cmd[128];
         snprintf(cmd, sizeof(cmd), "AT+SEND=%d,%ld,%s", DEST_ADDRESS,
                  strlen(MSG_SUCCESS), MSG_SUCCESS);
         enviar_comando_at(fd, cmd);
-
 
         if (pid <= tot) {
           int progress = pid * BAR_LENGTH / tot;
@@ -489,18 +462,12 @@ static void leer_serial_no_bloqueante(int fd) {
                 char salida[256];
                 snprintf(salida, sizeof(salida), "%s", filename);
 
-
-
-
-
                 long tamano = sizeImg;
                 char dst;
                 dst = destChar;
 
                 char archivo[128];
                 strcpy(archivo, filename);
-
-
 
                 unsigned char *img_buffer = malloc(tamano);
                 if (img_buffer != NULL) {
@@ -515,7 +482,6 @@ static void leer_serial_no_bloqueante(int fd) {
                 char header[256];
                 snprintf(header, sizeof(header), "TIFF_INCOMING %c %ld %s\n",
                          dst, tamano, archivo);
-
 
                 long enviados = 0;
 
@@ -535,8 +501,6 @@ static void leer_serial_no_bloqueante(int fd) {
                        "cliente %c\n",
                        archivo, enviados, destChar);
                 return;
-
-
 
               } else {
                 printf("La cantidad de bytes recibidos (%ld) no coincide con "
@@ -558,15 +522,9 @@ static void leer_serial_no_bloqueante(int fd) {
               char primerChar = tot_payload[0];
               printf("\n-------Reenviando al server--------\n");
 
-
-
-
               send(sockfd, tot_payload, (size_t)payload_index, 0);
-
-
             }
           }
-
 
           payload_index = 0;
           last_pkt = 0;
@@ -577,9 +535,6 @@ static void leer_serial_no_bloqueante(int fd) {
     }
   }
 }
-
-
-
 
 /*----------------------------
  * Function: enviar_fragmentado
@@ -638,7 +593,6 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
       return -1;
     }
 
-
     int counter = 0;
     int max_resends = 10;
     int resend_delay_cycles = 30;
@@ -657,9 +611,7 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
         write(fd, full_cmd, strlen(full_cmd));
         tcdrain(fd);
       }
-
     }
-
 
     if (!ack_success) {
       printf("\nNo se obtuvo ACK tras %d reintentos. Fallo de comunicación.\n",
@@ -672,12 +624,10 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
       return 0;
     }
 
-
     printf("\r[TX] Paquete %u/%u (payload_size = %zu bytes)                    "
            "        \n",
            pkt_id, total_pkts, chunk_size);
     fflush(stdout);
-
 
     if (pkt_id <= total_pkts) {
       int progress = pkt_id * BAR_LENGTH / total_pkts;
@@ -703,9 +653,6 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
   return 0;
 }
 
-
-
-
 /*----------------------------
  * Function: hacer_handshake_inicial
  * ----------------------------
@@ -729,7 +676,6 @@ int hacer_handshake_inicial(int fd) {
     printf("Enviando REQ_CONN (intento %d)\n", intentos + 1);
     enviar_comando_at(fd, cmd);
 
-
     for (int i = 0; i < 10; i++) {
       leer_serial_no_bloqueante(fd);
       if (ack_conn)
@@ -746,10 +692,6 @@ int hacer_handshake_inicial(int fd) {
   printf("Handshake OK.\n");
   return 0;
 }
-
-
-
-
 
 /*----------------------------
  * Function: recibir_mensajes
@@ -773,15 +715,11 @@ void recibir_mensajes(int sockfd) {
 
   if (bytes_received > 0) {
 
-
-
     if (strncmp(buffer, "TIFF_INCOMING ", 13) == 0) {
 
       char destChar;
       long size;
       char fileName[128];
-
-
 
       int n = sscanf(buffer, "TIFF_INCOMING %ld %127s", &size, fileName);
       if (n == 2) {
@@ -789,13 +727,11 @@ void recibir_mensajes(int sockfd) {
                "archivo: %s\n",
                size, fileName);
 
-
         unsigned char *img_buffer = malloc(size);
         if (!img_buffer) {
           printf("No hay memoria para %ld bytes\n", size);
           return;
         }
-
 
         long total_recibidos = 0;
         while (total_recibidos < size) {
@@ -805,8 +741,6 @@ void recibir_mensajes(int sockfd) {
                            size - total_recibidos, 0);
           if (r <= 0) {
             printf("try again\n");
-
-
 
             goto again;
           }
@@ -825,14 +759,11 @@ void recibir_mensajes(int sockfd) {
           return;
         }
 
-
-
         char reenvioHeader[256];
         snprintf(reenvioHeader, sizeof(reenvioHeader), "TIFF_INCOMING %s %ld\n",
                  fileName, size);
 
         long enviados = 0;
-
 
         long totalSize = strlen(reenvioHeader) + size;
         unsigned char *mensajeCompleto = malloc(totalSize);
@@ -863,17 +794,10 @@ void recibir_mensajes(int sockfd) {
       char primerChar = buffer[0];
       printf("\n-------Reenviando al celular --------\n");
 
-
-
       enviar_fragmentado(cel_fd, (const uint8_t *)buffer, strlen(buffer));
-
-
     }
   }
 }
-
-
-
 
 /*----------------------------
  * Function: main
@@ -904,7 +828,6 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-
   if (enviar_comando_at(fd, "AT") < 0) {
     printf("El módulo no responde.\n");
     close(fd);
@@ -912,10 +835,8 @@ int main(int argc, char *argv[]) {
   }
   printf("Módulo listo.\n");
 
-
   enviar_comando_at(fd, "AT+RESET");
   sleep(1);
-
 
   char tmp[64];
   snprintf(tmp, sizeof(tmp), "AT+ADDRESS=%d", MY_ADDRESS);
@@ -925,7 +846,6 @@ int main(int argc, char *argv[]) {
   enviar_comando_at(fd, "AT+BAND=490000000");
   enviar_comando_at(fd, "AT+PARAMETER=9,7,1,12");
   enviar_comando_at(fd, "AT+CRFOP=22");
-
 
   if (hacer_handshake_inicial(fd) < 0) {
     close(fd);
@@ -944,7 +864,6 @@ reconnect:
     return 1;
   }
 
-
   memset(&server_addr, 0, sizeof(server_addr));
   server_addr.sin_family = AF_INET;
   server_addr.sin_port = htons(SERVER_PORT);
@@ -955,7 +874,6 @@ reconnect:
     return 1;
   }
 
-
   if (connect(sockfd, (struct sockaddr *)&server_addr, sizeof(server_addr)) <
       0) {
     perror("Error al conectar con el servidor");
@@ -964,7 +882,6 @@ reconnect:
   }
 
   printf("Conectado al servidor en %s:%d\n", SERVER_IP, SERVER_PORT);
-
 
   while (1) {
     leer_serial_no_bloqueante(fd);

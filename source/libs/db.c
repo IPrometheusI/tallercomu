@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-
 /*----------------------------
  * Function: db_connect
  * ----------------------------
@@ -28,8 +27,7 @@ MYSQL *db_connect(const char *host, const char *user, const char *pass,
     return NULL;
   }
 
-  if (!mysql_real_connect(conn, host, user, pass, db, port,
-                          NULL, 0)) {
+  if (!mysql_real_connect(conn, host, user, pass, db, port, NULL, 0)) {
     fprintf(stderr, "DB connect error: %s\n", mysql_error(conn));
     mysql_close(conn);
     return NULL;
@@ -40,7 +38,6 @@ MYSQL *db_connect(const char *host, const char *user, const char *pass,
 
   return conn;
 }
-
 
 /*----------------------------
  * Function: db_login
@@ -84,7 +81,6 @@ int db_login(MYSQL *c, const char *nombre, const char *pass, long long *saldo) {
   return rc;
 }
 
-
 /*----------------------------
  * Function: db_register
  * ----------------------------
@@ -118,7 +114,6 @@ int db_register(MYSQL *c, const char *nombre, const char *pass,
   return 0;
 }
 
-
 /*----------------------------
  * Function: db_update_saldo
  * ----------------------------
@@ -143,7 +138,6 @@ int db_update_saldo(MYSQL *c, const char *nombre, long long nuevoSaldo) {
   }
   return 0;
 }
-
 
 /*----------------------------
  * Function: db_close

@@ -18,8 +18,6 @@
 volatile sig_atomic_t running = 1;
 static volatile char srv_dest = '*';
 
-
-
 typedef struct {
   int sock;
   char nombre[64];
@@ -33,9 +31,7 @@ ClientInfo cli[NUM_CLIENTES];
 
 pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 
-
 static MYSQL *db = NULL;
-
 
 /*----------------------------
  * Function: file2buf
@@ -73,7 +69,6 @@ unsigned char *file2buf(const char *p, long *tam) {
   return buf;
 }
 
-
 /*----------------------------
  * Function: banner
  * ----------------------------
@@ -94,7 +89,6 @@ static void banner(void) {
       printf(" %c: libre\n", 'A' + i);
   }
 }
-
 
 /*----------------------------
  * Function: sigint_srv
@@ -119,7 +113,6 @@ static void sigint_srv(int sig) {
   _exit(0);
 }
 
-
 /*----------------------------
  * Function: safe_send
  * ----------------------------
@@ -135,7 +128,6 @@ static void sigint_srv(int sig) {
 static void safe_send(int fd, const char *msg) {
   send(fd, msg, strlen(msg), 0);
 }
-
 
 /*----------------------------
  * Function: thr_client
@@ -155,7 +147,6 @@ static void *thr_client(void *arg) {
   int fd = c->sock;
   char buf[BUFFER_SIZE + 1];
 
-
   safe_send(fd, "LOGIN_MENU\n");
 
   while (running) {
@@ -164,12 +155,10 @@ static void *thr_client(void *arg) {
       break;
     buf[n] = '\0';
 
-
     if (!strncmp(buf, "EXIT", 4)) {
       safe_send(fd, "EXIT\n");
       break;
     }
-
 
     if (!c->logged) {
       if (!strncmp(buf, "LOGIN_REQ", 9)) {
@@ -208,7 +197,6 @@ static void *thr_client(void *arg) {
       continue;
     }
 
-
     if (!strncmp(buf, "SALDO_REQ", 9)) {
       char msg[64];
       snprintf(msg, sizeof msg, "SALDO_RESP %lld\n", c->saldo);
@@ -231,7 +219,6 @@ static void *thr_client(void *arg) {
       continue;
     }
 
-
     if (!strncasecmp(buf, "WHO", 3)) {
       char reply[64];
       pthread_mutex_lock(&mx);
@@ -244,14 +231,10 @@ static void *thr_client(void *arg) {
       continue;
     }
 
-
-
     if (c->blocked) {
       safe_send(fd, "NO_SALDO\n");
       continue;
     }
-
-
 
     int is_tiff = !strncmp(buf, "TIFF_INCOMING", 13);
 
@@ -277,7 +260,6 @@ static void *thr_client(void *arg) {
       }
       continue;
     }
-
 
     if (!strncmp(buf, "TIFF_INCOMING", 13)) {
       char d;
@@ -339,7 +321,6 @@ static void *thr_client(void *arg) {
       continue;
     }
 
-
     int ok = 0;
     pthread_mutex_lock(&mx);
     for (int i = 0; i < NUM_CLIENTES; i++)
@@ -372,7 +353,6 @@ cerrar:
   return NULL;
 }
 
-
 /*----------------------------
  * Function: thr_console
  * ----------------------------
@@ -389,7 +369,6 @@ void *thr_console(void *arg) {
   char line[BUFFER_SIZE];
   while (fgets(line, sizeof line, stdin)) {
     line[strcspn(line, "\n")] = '\0';
-
 
     if (!strcmp(line, "/A") || !strcmp(line, "/B") || !strcmp(line, "/C")) {
       srv_dest = toupper(line[1]);
@@ -436,7 +415,6 @@ void *thr_console(void *arg) {
   return NULL;
 }
 
-
 /*----------------------------
  * Function: main
  * ----------------------------
@@ -451,7 +429,6 @@ void *thr_console(void *arg) {
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   signal(SIGINT, sigint_srv);
-
 
   const char *db_host = getenv("DB_HOST") ? getenv("DB_HOST") : "localhost";
   const char *db_user = getenv("DB_USER") ? getenv("DB_USER") : "default_user";

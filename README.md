@@ -18,6 +18,7 @@ Ejecuta el instalador interactivo (requiere `bash`):
 - macOS: `bash scripts/install_deps.sh`
 - Windows: usa Git Bash/MSYS2/Cygwin o WSL y ejecuta `bash scripts/install_deps.sh`
 - Android (Termux): `bash scripts/install_deps.sh`
+- Alpine/iSH: `apk add bash` y luego `bash scripts/install_deps.sh`
 
 Si el script no detecta tu entorno, instala manualmente:
 - Compilación: `gcc`/`clang`, `make`, `pkg-config`
@@ -29,6 +30,9 @@ Pasos sugeridos:
 1. `cp .env.example .env`
 2. Ajusta `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, `DB_PORT`
 3. Ajusta `SERVER_IP` y `SERVER_PORT` si el cliente no está en localhost
+
+Alternativa interactiva:
+- `./scripts/run_env.sh` pregunta si eres server o cliente, genera `.env` y ejecuta el binario correspondiente.
 
 ## Compilación
 Desde la carpeta `source/`:

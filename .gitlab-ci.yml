@@ -59,8 +59,14 @@ build:macos:
   tags:
     - macos
   rules:
-    - if: '$RUN_MACOS == "true"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
   script:
+    - |
+      if ! command -v brew >/dev/null 2>&1; then
+        echo "brew no encontrado. Instala Homebrew en el runner macOS."
+        exit 1
+      fi
+    - brew list mariadb-connector-c >/dev/null 2>&1 || brew install mariadb-connector-c
     - cd source
     - make
     - mkdir -p ../ejecutables/macos

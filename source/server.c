@@ -1,8 +1,6 @@
-/*************************************
- * server_mariadb.c – Chat + TIFF + Login + Saldo
- *************************************/
 
-#include "libs/db.h" /* ──► db_connect, db_login… */
+
+#include "libs/db.h"
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <pthread.h>
@@ -15,30 +13,30 @@
 #define PORT 8080
 #define BUFFER_SIZE 4096
 #define MAX_CLIENTES 10
-#define NUM_CLIENTES 3 /* A, B, C */
+#define NUM_CLIENTES 3
 
 volatile sig_atomic_t running = 1;
-static volatile char srv_dest = '*'; /* ‘*’ = broadcast */
+static volatile char srv_dest = '*';
 
-/* ----------------------------------  */
-/* Estado de cada cliente conectado    */
+
+
 typedef struct {
   int sock;
   char nombre[64];
   long long saldo;
-  char rol;    /* A/B/C */
-  int logged;  /* 0 = espera login, 1 = chat */
-  int blocked; /* 0 = puede enviar, 1 = sin saldo */
+  char rol;
+  int logged;
+  int blocked;
 } ClientInfo;
 
-ClientInfo cli[NUM_CLIENTES]; /* índice 0‑2 = A/B/C */
+ClientInfo cli[NUM_CLIENTES];
 
 pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 
-/* ---------- conexión global a MariaDB ---------- */
+
 static MYSQL *db = NULL;
 
-/* ---------- utilidades TIFF ---------- */
+
 /*----------------------------
  * Function: file2buf
  * ----------------------------
@@ -74,7 +72,7 @@ unsigned char *file2buf(const char *p, long *tam) {
   *tam = sz;
   return buf;
 }
-/* ------------------------------------- */
+
 
 /*----------------------------
  * Function: banner
@@ -97,7 +95,7 @@ static void banner(void) {
   }
 }
 
-/* ---------- signal SIGINT ---------- */
+
 /*----------------------------
  * Function: sigint_srv
  * ----------------------------
@@ -121,7 +119,7 @@ static void sigint_srv(int sig) {
   _exit(0);
 }
 
-/* ---------- enviar helper ---------- */
+
 /*----------------------------
  * Function: safe_send
  * ----------------------------
@@ -138,7 +136,7 @@ static void safe_send(int fd, const char *msg) {
   send(fd, msg, strlen(msg), 0);
 }
 
-/* ---------- hilo cliente ---------- */
+
 /*----------------------------
  * Function: thr_client
  * ----------------------------
@@ -157,7 +155,7 @@ static void *thr_client(void *arg) {
   int fd = c->sock;
   char buf[BUFFER_SIZE + 1];
 
-  /* 1. Enviar menú login/registro */
+
   safe_send(fd, "LOGIN_MENU\n");
 
   while (running) {
@@ -166,20 +164,20 @@ static void *thr_client(void *arg) {
       break;
     buf[n] = '\0';
 
-    /* --- cliente pide salir --- */
+
     if (!strncmp(buf, "EXIT", 4)) {
-      safe_send(fd, "EXIT\n"); /* eco opcional */
-      break;                   /* salimos y cerramos sock */
+      safe_send(fd, "EXIT\n");
+      break;
     }
 
-    /* ------------------- fase Auth ------------------- */
+
     if (!c->logged) {
       if (!strncmp(buf, "LOGIN_REQ", 9)) {
         char user[64], pass[64];
         if (sscanf(buf, "LOGIN_REQ %63s %63s", user, pass) == 2) {
           long long saldo;
           int rc = db_login(db, user, pass, &saldo);
-          if (rc == 0) { /* OK */
+          if (rc == 0) {
             strncpy(c->nombre, user, sizeof c->nombre);
             c->saldo = saldo;
             c->logged = 1;
@@ -195,7 +193,7 @@ static void *thr_client(void *arg) {
       if (!strncmp(buf, "REG_REQ", 7)) {
         char user[64], pass[64];
         if (sscanf(buf, "REG_REQ %63s %63s", user, pass) == 2) {
-          int rc = db_register(db, user, pass, 10); /* saldo inicial 10 */
+          int rc = db_register(db, user, pass, 10);
           if (rc == 0) {
             strncpy(c->nombre, user, sizeof c->nombre);
             c->saldo = 10;
@@ -206,11 +204,11 @@ static void *thr_client(void *arg) {
         }
         continue;
       }
-      /* Mientras no se logee, ignora todo */
+
       continue;
     }
 
-    /* ------------------- comandos de saldo ------------------- */
+
     if (!strncmp(buf, "SALDO_REQ", 9)) {
       char msg[64];
       snprintf(msg, sizeof msg, "SALDO_RESP %lld\n", c->saldo);
@@ -233,7 +231,7 @@ static void *thr_client(void *arg) {
       continue;
     }
 
-    /* ------------------- WHO ------------------- */
+
     if (!strncasecmp(buf, "WHO", 3)) {
       char reply[64];
       pthread_mutex_lock(&mx);
@@ -246,14 +244,14 @@ static void *thr_client(void *arg) {
       continue;
     }
 
-    /* ------------------- Texto / TIFF ------------------- */
+
 
     if (c->blocked) {
       safe_send(fd, "NO_SALDO\n");
-      continue; /* ignora todo salvo /buy, /saldo, /who */
+      continue;
     }
 
-    /* texto con prefijo X_ */
+
 
     int is_tiff = !strncmp(buf, "TIFF_INCOMING", 13);
 
@@ -265,7 +263,7 @@ static void *thr_client(void *arg) {
       dfd = cli[didx].sock;
       pthread_mutex_unlock(&mx);
 
-      int bytes = n - 2; /* quitamos X_ */
+      int bytes = n - 2;
       if (dfd) {
         int sent = send(dfd, buf + 2, bytes, 0);
         if (sent == bytes) {
@@ -280,7 +278,7 @@ static void *thr_client(void *arg) {
       continue;
     }
 
-    /* ------------------- TIFF ------------------- */
+
     if (!strncmp(buf, "TIFF_INCOMING", 13)) {
       char d;
       long sz;
@@ -341,7 +339,7 @@ static void *thr_client(void *arg) {
       continue;
     }
 
-    /* -------- broadcast sin prefijo -------- */
+
     int ok = 0;
     pthread_mutex_lock(&mx);
     for (int i = 0; i < NUM_CLIENTES; i++)
@@ -374,7 +372,7 @@ cerrar:
   return NULL;
 }
 
-/* ---------- hilo consola ---------- */
+
 /*----------------------------
  * Function: thr_console
  * ----------------------------
@@ -392,19 +390,19 @@ void *thr_console(void *arg) {
   while (fgets(line, sizeof line, stdin)) {
     line[strcspn(line, "\n")] = '\0';
 
-    /* destino /A /B /C */
+
     if (!strcmp(line, "/A") || !strcmp(line, "/B") || !strcmp(line, "/C")) {
       srv_dest = toupper(line[1]);
       printf("[SERVER] Destino → %c\n", srv_dest);
       continue;
     }
-    // /ALL  o /*  */
+
     if (!strcmp(line, "/ALL") || !strcmp(line, "/*")) {
       srv_dest = '*';
       puts("[SERVER] Destino → TODOS");
       continue;
     }
-    /* /exit  (kick) */
+
     if (!strcmp(line, "/exit")) {
       pthread_mutex_lock(&mx);
       if (srv_dest == '*') {
@@ -419,7 +417,7 @@ void *thr_console(void *arg) {
       pthread_mutex_unlock(&mx);
       continue;
     }
-    /* texto normal */
+
     pthread_mutex_lock(&mx);
     if (srv_dest == '*') {
       for (int i = 0; i < NUM_CLIENTES; i++)
@@ -438,7 +436,7 @@ void *thr_console(void *arg) {
   return NULL;
 }
 
-/* ---------- main ---------- */
+
 /*----------------------------
  * Function: main
  * ----------------------------
@@ -454,7 +452,7 @@ int main(void) {
   signal(SIGPIPE, SIG_IGN);
   signal(SIGINT, sigint_srv);
 
-  /* conectar a MariaDB */
+
   const char *db_host = getenv("DB_HOST") ? getenv("DB_HOST") : "localhost";
   const char *db_user = getenv("DB_USER") ? getenv("DB_USER") : "default_user";
   const char *db_pass = getenv("DB_PASS") ? getenv("DB_PASS") : "default_pass";
@@ -500,14 +498,14 @@ int main(void) {
       cli[idx].sock = cfd;
       cli[idx].rol = 'A' + idx;
       cli[idx].logged = 0;
-      /* ---> manda el rol al cliente justo al conectar */
+
       char rolemsg[16];
       snprintf(rolemsg, sizeof rolemsg, "ROLE %c\n", 'A' + idx);
       safe_send(cfd, rolemsg);
     }
     pthread_mutex_unlock(&mx);
 
-    if (idx == -1) { /* lleno */
+    if (idx == -1) {
       safe_send(cfd, "SERVER_FULL\n");
       close(cfd);
       continue;

@@ -1,6 +1,6 @@
 #include "crc16.h"
 
-#define CRC16_POLY 0x8005 // Polinomio utilizado para CRC-16
+#define CRC16_POLY 0x8005
 
 /*----------------------------
  * Function: crc16
@@ -15,20 +15,20 @@
  *	Valor CRC-16 calculado.
  */
 uint16_t crc16(const uint8_t *data, size_t length) {
-  uint16_t crc = 0xFFFF; // Valor inicial del CRC
+  uint16_t crc = 0xFFFF;
 
   for (size_t i = 0; i < length; i++) {
-    crc ^= data[i]; // XOR con el byte de datos
+    crc ^= data[i];
 
-    for (int j = 0; j < 8; j++) { // Para cada bit del byte
-      if (crc & 0x0001) {         // Si el bit más bajo es 1
-        crc >>= 1;                // Desplazar CRC
-        crc ^= CRC16_POLY;        // XOR con el polinomio
+    for (int j = 0; j < 8; j++) {
+      if (crc & 0x0001) {
+        crc >>= 1;
+        crc ^= CRC16_POLY;
       } else {
-        crc >>= 1; // Solo desplazar sin XOR
+        crc >>= 1;
       }
     }
   }
 
-  return crc; // Devuelve el CRC final
+  return crc;
 }

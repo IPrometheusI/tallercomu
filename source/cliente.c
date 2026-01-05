@@ -1,6 +1,4 @@
-/*************************************
- * cliente_mariadb.c – Chat / TIFF / Login / Saldo
- *************************************/
+
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -17,14 +15,14 @@
 
 volatile sig_atomic_t running = 1;
 
-char my_role = '?';          /* A/B/C asignado por el servidor */
-char current_dest = 'A';     /* /dest                          */
-volatile int auth_state = 0; /* 0 = pendiente | 1 = OK | -1 = fallo */
-int logged_in = 0;           /* cambia a 1 tras LOGIN_OK       */
-long long saldo_cur = 0;     /* saldo actual                   */
-int need_buy = 0;            /* 1 si servidor dijo NO_SALDO    */
+char my_role = '?';
+char current_dest = 'A';
+volatile int auth_state = 0;
+int logged_in = 0;
+long long saldo_cur = 0;
+int need_buy = 0;
 
-/* ---------- utilidades TIFF ---------- */
+
 /*----------------------------
  * Function: file2buf
  * ----------------------------
@@ -86,7 +84,7 @@ void buf2file_show(const char *o, const unsigned char *b, long t) {
   system(cmd);
 }
 
-/* ---------- helpers de impresión ---------- */
+
 /*----------------------------
  * Function: mostrar_linea
  * ----------------------------
@@ -125,7 +123,7 @@ static void bye_and_quit(const char *msg) {
   raise(SIGINT);
 }
 
-/* ---------- hilo recepción ---------- */
+
 /*----------------------------
  * Function: thr_recv
  * ----------------------------
@@ -149,7 +147,7 @@ void *thr_recv(void *arg) {
     }
     buf[n] = '\0';
 
-    /* señales de control */
+
     if (!strncmp(buf, "EXIT", 4)) {
       bye_and_quit("El servidor solicitó desconexión");
       break;
@@ -181,7 +179,7 @@ void *thr_recv(void *arg) {
       }
     }
 
-    /* --- flujo de autenticación / saldo --- */
+
     if (!strncmp(buf, "LOGIN_MENU", 10)) {
       printf("\n--- Digite la opción deseada ---\n1-Login\n2-Registrarse\n> ");
       fflush(stdout);
@@ -201,7 +199,7 @@ void *thr_recv(void *arg) {
              "--- Digite la opción deseada ---\n"
              "1-Login\n2-Registrarse\n> ");
       fflush(stdout);
-      continue; /* seguimos en modo autenticación */
+      continue;
     }
 
     if (!strncmp(buf, "REG_OK", 6)) {
@@ -245,7 +243,7 @@ void *thr_recv(void *arg) {
       fflush(stdout);
       continue;
     }
-    /* --- rol asignado --- */
+
     if (!strncmp(buf, "ROLE ", 5)) {
       my_role = toupper(buf[5]);
       printf("\n*** Eres el cliente %c ***\nEnviar: ", my_role);
@@ -253,13 +251,13 @@ void *thr_recv(void *arg) {
       continue;
     }
 
-    /* --- respuesta WHO --- */
+
     if (!strncmp(buf, "WHO ", 4)) {
       mostrar_linea(buf);
       continue;
     }
 
-    /* --- recepción de TIFF --- */
+
     if (!strncmp(buf, "TIFF_INCOMING", 13)) {
       long sz;
       char name[128];
@@ -293,16 +291,16 @@ void *thr_recv(void *arg) {
       continue;
     }
 
-    /* --- texto normal (solo si ya está logueado) --- */
+
     if (logged_in)
       mostrar_linea(buf);
-    /* Si no está logueado, ignoramos cualquier otra línea */
+
   }
 fin:
   return NULL;
 }
 
-/* ---------- utilidades de entrada segura ---------- */
+
 /*----------------------------
  * Function: ask
  * ----------------------------
@@ -324,7 +322,7 @@ static void ask(const char *prompt, char *out, int max) {
   out[strcspn(out, "\n")] = '\0';
 }
 
-/* ---------- hilo envío ---------- */
+
 /*----------------------------
  * Function: thr_send
  * ----------------------------
@@ -340,7 +338,7 @@ void *thr_send(void *arg) {
   int fd = *(int *)arg;
   char line[BUFFER_SIZE];
 
-  /* --- fase de login / registro --- */
+
   int in_auth = 1;
   while (in_auth && running) {
     if (!fgets(line, sizeof line, stdin))
@@ -354,7 +352,7 @@ void *thr_send(void *arg) {
       char msg[256];
       snprintf(msg, sizeof msg, "LOGIN_REQ %s %s\n", user, pass);
       send(fd, msg, strlen(msg), 0);
-      auth_state = 0; /* espera respuesta */
+      auth_state = 0;
     } else if (!strcmp(line, "2")) {
       char user[64], pass[64];
       ask("Nuevo usuario: ", user, sizeof user);
@@ -368,19 +366,19 @@ void *thr_send(void *arg) {
       continue;
     }
 
-    /* Esperar respuesta del servidor */
+
     while (running && auth_state == 0)
       usleep(100000);
 
-    if (auth_state == 1) { /* login OK → salimos del menú */
+    if (auth_state == 1) {
       in_auth = 0;
     } else if (auth_state == -1) {
-      /* Falló: volver a mostrar menú (thr_recv ya lo imprimió) */
+
       continue;
     }
   }
 
-  /* --- fase de chat normal --- */
+
   while (running) {
     printf("Enviar: ");
     fflush(stdout);
@@ -388,7 +386,7 @@ void *thr_send(void *arg) {
       break;
     line[strcspn(line, "\n")] = '\0';
 
-    /* /exit */
+
     if (!strcmp(line, "/exit")) {
       send(fd, "EXIT\n", 5, 0);
       printf("Saliendo…\n");
@@ -396,19 +394,19 @@ void *thr_send(void *arg) {
       break;
     }
 
-    /* /who */
+
     if (!strcmp(line, "/who")) {
       send(fd, "WHO\n", 4, 0);
       continue;
     }
 
-    /* /saldo */
+
     if (!strcmp(line, "/saldo")) {
       send(fd, "SALDO_REQ\n", 10, 0);
       continue;
     }
 
-    /* /buy N */
+
     if (!strncmp(line, "/buy ", 5)) {
       int qty = atoi(line + 5);
       if (qty > 0) {
@@ -420,7 +418,7 @@ void *thr_send(void *arg) {
       continue;
     }
 
-    /* /dest X */
+
     if (!strncmp(line, "/dest ", 6)) {
       char d = toupper(line[6]);
       if (d == 'A' || d == 'B' || d == 'C') {
@@ -431,10 +429,10 @@ void *thr_send(void *arg) {
       continue;
     }
 
-    /* send_tiff X file */
 
-    /* bloquea si no tiene saldo positivo */
-    if (need_buy && line[0] != '/') { /* permite /buy, /saldo, /who */
+
+
+    if (need_buy && line[0] != '/') {
       puts("Sin saldo. /buy primero.");
       continue;
     }
@@ -471,7 +469,7 @@ void *thr_send(void *arg) {
       continue;
     }
 
-    /* texto normal */
+
     char tx[BUFFER_SIZE + 3];
     snprintf(tx, sizeof tx, "%c_%s", current_dest, line);
     send(fd, tx, strlen(tx), 0);
@@ -479,7 +477,7 @@ void *thr_send(void *arg) {
   return NULL;
 }
 
-/* ---------- main ---------- */
+
 /*----------------------------
  * Function: main
  * ----------------------------

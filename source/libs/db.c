@@ -1,10 +1,10 @@
-/* db.c  – funciones concretas de acceso a MariaDB ********************/
+
 
 #include "db.h"
 #include <stdio.h>
 #include <stdlib.h>
 
-/*--------------------------------------------------------------------*/
+
 /*----------------------------
  * Function: db_connect
  * ----------------------------
@@ -29,19 +29,19 @@ MYSQL *db_connect(const char *host, const char *user, const char *pass,
   }
 
   if (!mysql_real_connect(conn, host, user, pass, db, port,
-                          /*unix_socket=*/NULL, /*client_flag=*/0)) {
+                          NULL, 0)) {
     fprintf(stderr, "DB connect error: %s\n", mysql_error(conn));
     mysql_close(conn);
     return NULL;
   }
-  /* Opcional: activar reconexión automática */
+
   my_bool reconnect = 1;
   mysql_options(conn, MYSQL_OPT_RECONNECT, &reconnect);
 
   return conn;
 }
 
-/*--------------------------------------------------------------------*/
+
 /*----------------------------
  * Function: db_login
  * ----------------------------
@@ -76,15 +76,15 @@ int db_login(MYSQL *c, const char *nombre, const char *pass, long long *saldo) {
   if (mysql_num_rows(res) == 1) {
     MYSQL_ROW row = mysql_fetch_row(res);
     *saldo = atoi(row[0]);
-    rc = 0; /* login OK */
+    rc = 0;
   } else {
-    rc = 1; /* usuario o contraseña inválidos */
+    rc = 1;
   }
   mysql_free_result(res);
   return rc;
 }
 
-/*--------------------------------------------------------------------*/
+
 /*----------------------------
  * Function: db_register
  * ----------------------------
@@ -109,16 +109,16 @@ int db_register(MYSQL *c, const char *nombre, const char *pass,
 
   if (mysql_query(c, q)) {
     unsigned int err = mysql_errno(c);
-    /* 1062 = entrada duplicada (PRIMARY KEY) */
+
     if (err == 1062)
       return 1062;
     fprintf(stderr, "DB register error: %s\n", mysql_error(c));
     return -1;
   }
-  return 0; /* registro OK */
+  return 0;
 }
 
-/*--------------------------------------------------------------------*/
+
 /*----------------------------
  * Function: db_update_saldo
  * ----------------------------
@@ -144,7 +144,7 @@ int db_update_saldo(MYSQL *c, const char *nombre, long long nuevoSaldo) {
   return 0;
 }
 
-/*--------------------------------------------------------------------*/
+
 /*----------------------------
  * Function: db_close
  * ----------------------------

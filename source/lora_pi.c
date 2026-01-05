@@ -14,27 +14,27 @@
 
 #include "libs/crc16.h"
 
-// ---------------------------------------------------------------------
-// Constantes para sockets
-// ---------------------------------------------------------------------
 
-#define SERVER_IP "0.0.0.0" // Escuchar en todas las interfaces
+
+
+
+#define SERVER_IP "0.0.0.0"
 #define PORT 8080
 #define BUFFER_SIZE 4096
-#define MAX_CLIENTES 10 // Máximo de clientes simultáneos
+#define MAX_CLIENTES 10
 int cel_fd;
 int rasp_fd;
 int pc_fd;
 
-/* Estructura para manejar clientes en hilos */
+
 typedef struct {
   int client_fd;
   struct sockaddr_in client_addr;
 } client_info_t;
 
-// ---------------------------------------------------------------------
-// NUEVAS FUNCIONES AUXILIARES PARA MANEJO DE IMÁGENES
-// ---------------------------------------------------------------------
+
+
+
 /*----------------------------
  * Function: imprimirBytesEnHex
  * ----------------------------
@@ -141,12 +141,12 @@ void mostrarImagenDesdeBuffer(const char *nombreSalida,
   }
   printf("Archivo '%s' creado.\n", nombreSalida);
 
-  // En Raspbian podrías instalar un visor y abrirlo, por ejemplo:
+
   char comando[256];
   snprintf(comando, sizeof(comando), "xdg-open %s", nombreSalida);
   system(comando);
 }
-// ---------------------------------------------------------------------
+
 
 /*----------------------------
  * Function: hex_encode
@@ -223,7 +223,7 @@ static const char *MSG_REQ_CONN = "REQ_CONN";
 static const char *MSG_ACK_CONN = "ACK_CONN";
 static const char *MSG_RESUME = "MSG_RESUME";
 static const char *MSG_FAIL_COMM =
-    "FAIL_COMM"; // Para fallo de reenvio de paquetes
+    "FAIL_COMM";
 
 #define PACKET_START 0x02
 #define PACKET_END 0x03
@@ -232,10 +232,10 @@ static const char *MSG_FAIL_COMM =
 #define BAR_LENGTH 40
 #define MAX_ENTER 1024
 
-#define MAX_CONC (5 * 1024 * 1024) // 5 MiB = 5 * 1024 * 1024 = 5,242,880 bytes
+#define MAX_CONC (5 * 1024 * 1024)
 
-// Bandera que indica si se debe salir del bucle debido a un disconnect del otro
-// LoRA
+
+
 static int should_exit = 0;
 
 uint8_t tot_payload[MAX_CONC];
@@ -245,8 +245,8 @@ int ack_success = 0;
 static const char *MSG_SUCCESS = "SUCCESS";
 int last_pkt = 0;
 
-static const int MY_ADDRESS = 2;   // Pi
-static const int DEST_ADDRESS = 1; // Ubuntu
+static const int MY_ADDRESS = 2;
+static const int DEST_ADDRESS = 1;
 
 static int conexion_establecida = 0;
 
@@ -447,9 +447,9 @@ int parsear_paquete(const uint8_t *buf, int len, uint16_t *out_id,
   return 0;
 }
 
-// ---------------------------------------------------------------------
-// Leer de forma no bloqueante y reconstruir tot_payload
-// ---------------------------------------------------------------------
+
+
+
 /*----------------------------
  * Function: leer_serial_no_bloqueante
  * ----------------------------
@@ -477,7 +477,7 @@ void leer_serial_no_bloqueante(int fd) {
   int direccion, length, val1, val2;
   char payload_ascii[512];
 
-  // printf("recibido: %s\n", buf);
+
 
   if (sscanf(buf, "+OK\r\n+RCV=%d,%d,%511[^,],%d,%d", &direccion, &length,
              payload_ascii, &val1, &val2) == 5 ||
@@ -565,16 +565,16 @@ void leer_serial_no_bloqueante(int fd) {
               if (restante == sizeImg) {
                 char salida[256];
                 snprintf(salida, sizeof(salida), "%s", filename);
-                // mostrarImagenDesdeBuffer(salida, img_data, sizeImg);
 
-                //-----------------------Enviar imagen por sokets
-                //---------------------------------
+
+
+
                 long tamano = sizeImg;
                 char dest;
                 char archivo[128];
                 strcpy(archivo, filename);
-                // unsigned char *img_buffer = convertirImagenABuffer(archivo,
-                // &tamano);
+
+
 
                 unsigned char *img_buffer = malloc(tamano);
                 if (img_buffer != NULL) {
@@ -584,14 +584,14 @@ void leer_serial_no_bloqueante(int fd) {
                   printf("No se pudo leer el archivo %s\n", archivo);
                   return;
                 }
-                // Enviar cabecera: "IMG_INCOMING <dest> <size> <filename>\n"
+
                 char header[256];
                 snprintf(header, sizeof(header), "TIFF_INCOMING %ld %s\n",
                          tamano, archivo);
 
                 send(cel_fd, header, strlen(header), 0);
 
-                // Enviar bytes
+
                 long enviados = 0;
 
                 while (enviados < tamano) {
@@ -610,7 +610,7 @@ void leer_serial_no_bloqueante(int fd) {
                        "cliente%c\n",
                        archivo, enviados, dest);
                 return;
-                //---------------------------------------------------------------------------------
+
 
               } else {
                 printf("Tamaño inconsistente (esperado=%ld, real=%ld).\n",
@@ -641,9 +641,9 @@ void leer_serial_no_bloqueante(int fd) {
   }
 }
 
-// ---------------------------------------------------------------------
-// Enviar fragmentado
-// ---------------------------------------------------------------------
+
+
+
 /*----------------------------
  * Function: enviar_fragmentado
  * ----------------------------
@@ -701,9 +701,9 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
       return -1;
     }
 
-    // Esperar ack
+
     int counter = 0;
-    int max_resends = 10; // reintentos
+    int max_resends = 10;
 
     while (ack_success == 0 && counter < (max_resends * 30)) {
       leer_serial_no_bloqueante(fd);
@@ -727,8 +727,8 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
       send(cel_fd, (uint8_t *)msg, strlen(msg), 0);
       usleep(5000000);
       send(cel_fd, (uint8_t *)MSG_FAIL_COMM, strlen(MSG_FAIL_COMM), 0);
-      // should_exit = 1;
-      return 0; // o break
+
+      return 0;
     }
 
     printf("\r[TX] Paquete %u/%u (payload_size = %zu bytes)\n", pkt_id,
@@ -760,10 +760,10 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
   return 0;
 }
 
-// ---------------------------------------------------------------------
-// Leer entrada de sockets
-// ---------------------------------------------------------------------
-// Función para recibir mensajes de un cliente (identificado por sockfd)
+
+
+
+
 /*----------------------------
  * Function: recibir_mensajes
  * ----------------------------
@@ -785,41 +785,41 @@ void recibir_mensajes(int sockfd) {
   int bytes_received = recv(sockfd, buffer, BUFFER_SIZE, MSG_DONTWAIT);
 
   if (bytes_received > 0) {
-    // 1) Checar si el mensaje indica que viene un TIFF:
-    //    Ejemplo de protocolo: "IMG_INCOMING <dest> <size> <filename>\n"
-    // printf("buffer: %s\n", buffer);
+
+
+
     if (strncmp(buffer, "TIFF_INCOMING ", 13) == 0) {
-      // parsear "TIFF_INCOMING <size> <filename>"
+
       char destChar;
       long size;
       char fileName[128];
 
-      // Formato: IMG_INCOMING %s %ld %127s
-      // Ejemplo: IMG_INCOMING A 14336 1.tiff
+
+
       int n = sscanf(buffer, "TIFF_INCOMING %c %ld %127s", &destChar, &size,
                      fileName);
       if (n == 3) {
         printf("\n=== Se reciben %ld bytes de imagen para destino %c, archivo: "
                "%s\n",
                size, destChar, fileName);
-        // Reservamos memoria
+
         unsigned char *img_buffer = malloc(size);
         if (!img_buffer) {
           printf("No hay memoria para %ld bytes\n", size);
           return;
         }
 
-        // printf("before while\n");
+
         long total_recibidos = 0;
         while (total_recibidos < size) {
         again:
           ssize_t r = recv(sockfd, img_buffer + total_recibidos,
                            size - total_recibidos, 0);
           if (r <= 0) {
-            // printf("try again\n");
-            // printf("Error o desconexión al recibir imagen\n");
-            // free(img_buffer);
-            // return; // Salimos de la función
+
+
+
+
             goto again;
           }
           total_recibidos += r;
@@ -827,9 +827,9 @@ void recibir_mensajes(int sockfd) {
 
         char salida[256];
         snprintf(salida, sizeof(salida), "%s", fileName);
-        // mostrarImagenDesdeBuffer(salida, img_buffer, size);
 
-        // unsigned char *img_buf = convertirImagenABuffer(fileName,&size);
+
+
         unsigned char *img_buf = malloc(size);
         if (img_buf != NULL) {
           memcpy(img_buf, img_buffer, size);
@@ -839,18 +839,18 @@ void recibir_mensajes(int sockfd) {
           return;
         }
 
-        // Reenviar a la persona de destino
-        // 1) Primero mandamos la cabecera: "IMG_INCOMING <destChar> <size>
-        // <filename>\n"
-        //    para que el receptor sepa que vendrán <size> bytes
+
+
+
+
         char reenvioHeader[256];
 
         snprintf(reenvioHeader, sizeof(reenvioHeader),
                  "TIFF_INCOMING %c %s %ld\n", destChar, fileName, size);
-        // snprintf(reenvioHeader, sizeof(reenvioHeader),
-        //          "IMG_INCOMING %s %ld\n", fileName, size);
 
-        // Construimos el mensaje completo: [cabecera + datos imagen]
+
+
+
         long totalSize = strlen(reenvioHeader) + size;
         unsigned char *mensajeCompleto = malloc(totalSize);
         if (!mensajeCompleto) {
@@ -871,14 +871,14 @@ void recibir_mensajes(int sockfd) {
         free(img_buf);
       }
     }
-    // 2) Caso normal: Texto
+
     else {
-      // Reenvío de texto al destino
+
       printf("\n----Reenviando al pc----\n");
       enviar_fragmentado(pc_fd, buffer, strlen(buffer));
     }
 
-    // Manejo de "exit" para desconectar
+
     if (strncmp(buffer, "EXIT", 4) == 0) {
       printf("\nCliente desconectado...\n");
       should_exit = 1;
@@ -887,9 +887,9 @@ void recibir_mensajes(int sockfd) {
   }
 }
 
-// ---------------------------------------------------------------------
-// MAIN
-// ---------------------------------------------------------------------
+
+
+
 /*----------------------------
  * Function: main
  * ----------------------------
@@ -921,7 +921,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  // Test AT
+
   if (enviar_comando_at(fd, "AT") < 0) {
     printf("El módulo no responde.\n");
     close(fd);
@@ -929,11 +929,11 @@ int main(int argc, char *argv[]) {
   }
   printf("Módulo listo.\n");
 
-  // Reset
+
   enviar_comando_at(fd, "AT+RESET");
   sleep(1);
 
-  // Config
+
   char tmp[64];
   snprintf(tmp, sizeof(tmp), "AT+ADDRESS=%d", MY_ADDRESS);
   enviar_comando_at(fd, tmp);
@@ -950,15 +950,15 @@ int main(int argc, char *argv[]) {
     leer_serial_no_bloqueante(fd);
   }
 
-  // ------------------------------------------------------------------------
-  // Sockets celular - rasp
-  // ------------------------------------------------------------------------
+
+
+
 
   int server_fd;
   struct sockaddr_in server_addr, client_addr;
   socklen_t client_addr_len = sizeof(client_addr);
 
-  // 1. Crear socket TCP
+
   server_fd = socket(AF_INET, SOCK_STREAM, 0);
   rasp_fd = server_fd;
 
@@ -967,13 +967,13 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  // 2. Configurar dirección del servidor
+
   memset(&server_addr, 0, sizeof(server_addr));
   server_addr.sin_family = AF_INET;
   server_addr.sin_port = htons(PORT);
   server_addr.sin_addr.s_addr = INADDR_ANY;
 
-  // 3. Enlazar socket al puerto
+
   if (bind(server_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) <
       0) {
     perror("Error en bind");
@@ -982,7 +982,7 @@ int main(int argc, char *argv[]) {
   }
 
 listen:
-  // 4. Escuchar conexiones entrantes
+
   if (listen(server_fd, MAX_CLIENTES) < 0) {
     perror("Error en listen");
     close(server_fd);
@@ -991,7 +991,7 @@ listen:
 
   printf("Servidor escuchando en %s:%d...\n", SERVER_IP, PORT);
 
-  // Cliente celular
+
   int client_fd =
       accept(server_fd, (struct sockaddr *)&client_addr, &client_addr_len);
   cel_fd = client_fd;
@@ -1012,10 +1012,10 @@ listen:
   client_info->client_addr = client_addr;
 
   printf("\n-------Clientes conectados--------\n");
-  // Bucle
+
   while (1) {
 
-    // Lectura del transceiver
+
     leer_serial_no_bloqueante(fd);
     if (should_exit) {
       printf("Desconexión remota. Cerrando.\n");
@@ -1023,7 +1023,7 @@ listen:
       should_exit = 0;
       goto listen;
     }
-    // Lectura de sockets
+
     usleep(200000);
     recibir_mensajes(client_fd);
   }

@@ -25,6 +25,18 @@ long long saldo_cur = 0;     /* saldo actual                   */
 int need_buy = 0;            /* 1 si servidor dijo NO_SALDO    */
 
 /* ---------- utilidades TIFF ---------- */
+/*----------------------------
+ * Function: file2buf
+ * ----------------------------
+ * Lee un archivo binario completo y lo retorna en memoria.
+ *
+ * Arguments:
+ *	p: Ruta del archivo a leer.
+ *	tam: Salida con el tamaño leído.
+ *
+ * Return:
+ *	Puntero al buffer o NULL si ocurre un error.
+ */
 unsigned char *file2buf(const char *p, long *tam) {
   FILE *fp = fopen(p, "rb");
   if (!fp) {
@@ -48,6 +60,19 @@ unsigned char *file2buf(const char *p, long *tam) {
   *tam = sz;
   return buf;
 }
+/*----------------------------
+ * Function: buf2file_show
+ * ----------------------------
+ * Guarda un buffer en disco y abre el archivo resultante.
+ *
+ * Arguments:
+ *	o: Ruta de salida.
+ *	b: Buffer con datos binarios.
+ *	t: Tamaño del buffer en bytes.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 void buf2file_show(const char *o, const unsigned char *b, long t) {
   FILE *fp = fopen(o, "wb");
   if (!fp) {
@@ -62,6 +87,17 @@ void buf2file_show(const char *o, const unsigned char *b, long t) {
 }
 
 /* ---------- helpers de impresión ---------- */
+/*----------------------------
+ * Function: mostrar_linea
+ * ----------------------------
+ * Imprime una línea recibida y restablece el prompt.
+ *
+ * Arguments:
+ *	s: Mensaje a mostrar.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 static void mostrar_linea(const char *s) {
   char tmp[BUFFER_SIZE + 1];
   strncpy(tmp, s, sizeof tmp);
@@ -72,6 +108,17 @@ static void mostrar_linea(const char *s) {
   printf("\n%s\nEnviar: ", tmp);
   fflush(stdout);
 }
+/*----------------------------
+ * Function: bye_and_quit
+ * ----------------------------
+ * Muestra un mensaje y termina la ejecución del cliente.
+ *
+ * Arguments:
+ *	msg: Mensaje de salida.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 static void bye_and_quit(const char *msg) {
   printf("\n< %s\n", msg);
   fflush(stdout);
@@ -79,6 +126,17 @@ static void bye_and_quit(const char *msg) {
 }
 
 /* ---------- hilo recepción ---------- */
+/*----------------------------
+ * Function: thr_recv
+ * ----------------------------
+ * Hilo de recepción que procesa mensajes del servidor.
+ *
+ * Arguments:
+ *	arg: Descriptor del socket.
+ *
+ * Return:
+ *	Puntero NULL al finalizar el hilo.
+ */
 void *thr_recv(void *arg) {
   int fd = *(int *)arg;
   char buf[BUFFER_SIZE + 1];
@@ -245,6 +303,19 @@ fin:
 }
 
 /* ---------- utilidades de entrada segura ---------- */
+/*----------------------------
+ * Function: ask
+ * ----------------------------
+ * Solicita entrada segura desde stdin con un prompt.
+ *
+ * Arguments:
+ *	prompt: Texto a mostrar.
+ *	out: Buffer de salida.
+ *	max: Tamaño máximo del buffer.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 static void ask(const char *prompt, char *out, int max) {
   printf("%s", prompt);
   fflush(stdout);
@@ -254,6 +325,17 @@ static void ask(const char *prompt, char *out, int max) {
 }
 
 /* ---------- hilo envío ---------- */
+/*----------------------------
+ * Function: thr_send
+ * ----------------------------
+ * Hilo de envío que gestiona login y comandos del usuario.
+ *
+ * Arguments:
+ *	arg: Descriptor del socket.
+ *
+ * Return:
+ *	Puntero NULL al finalizar el hilo.
+ */
 void *thr_send(void *arg) {
   int fd = *(int *)arg;
   char line[BUFFER_SIZE];
@@ -398,6 +480,17 @@ void *thr_send(void *arg) {
 }
 
 /* ---------- main ---------- */
+/*----------------------------
+ * Function: main
+ * ----------------------------
+ * Conecta al servidor y lanza los hilos de envío y recepción.
+ *
+ * Arguments:
+ *	Ninguno.
+ *
+ * Return:
+ *	0 si finaliza correctamente, 1 si falla la conexión.
+ */
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
 

@@ -34,9 +34,18 @@ int need_buy = 0;            /* 1 si servidor dijo NO_SALDO    */
 // NUEVAS FUNCIONES AUXILIARES PARA MANEJO DE IMÁGENES
 // ---------------------------------------------------------------------
 
-/*
- * Muestra por pantalla los primeros `maxBytes` en formato hexadecimal
- * para diagnosticar el contenido del buffer.
+/*----------------------------
+ * Function: imprimirBytesEnHex
+ * ----------------------------
+ * Imprime bytes en hexadecimal para depuración del buffer.
+ *
+ * Arguments:
+ *	buffer: Datos a mostrar.
+ *	tamano: Tamaño total del buffer.
+ *	maxBytes: Límite de bytes a imprimir.
+ *
+ * Return:
+ *	No retorna valor.
  */
 static void imprimirBytesEnHex(const unsigned char *buffer, long tamano,
                                int maxBytes) {
@@ -53,6 +62,19 @@ static void imprimirBytesEnHex(const unsigned char *buffer, long tamano,
 // ---------------------------------------------------------------------
 // Funciones auxiliares para convertir binario <-> ASCII-HEX (originales)
 // ---------------------------------------------------------------------
+/*----------------------------
+ * Function: hex_encode
+ * ----------------------------
+ * Convierte un buffer binario a representación ASCII-HEX.
+ *
+ * Arguments:
+ *	in: Buffer de entrada.
+ *	in_len: Tamaño del buffer en bytes.
+ *	out: Buffer de salida (ASCII).
+ *
+ * Return:
+ *	No retorna valor.
+ */
 static void hex_encode(const uint8_t *in, size_t in_len, char *out) {
   static const char *hex_digits = "0123456789ABCDEF";
   for (size_t i = 0; i < in_len; i++) {
@@ -63,6 +85,19 @@ static void hex_encode(const uint8_t *in, size_t in_len, char *out) {
   out[in_len * 2] = '\0';
 }
 
+/*----------------------------
+ * Function: hex_decode
+ * ----------------------------
+ * Convierte una cadena ASCII-HEX a bytes binarios.
+ *
+ * Arguments:
+ *	in: Cadena hex de entrada.
+ *	in_len: Longitud de la cadena.
+ *	out: Buffer de salida binario.
+ *
+ * Return:
+ *	Longitud decodificada o -1 si falla.
+ */
 static int hex_decode(const char *in, size_t in_len, uint8_t *out) {
   if (in_len % 2 != 0) {
     return -1;
@@ -139,6 +174,18 @@ static int max_reintentos = 5;
 // ---------------------------------------------------------------------
 
 // ---------------------------------------------------------------------
+/*----------------------------
+ * Function: configurar_puerto_serie
+ * ----------------------------
+ * Configura el puerto serie con parámetros de comunicación.
+ *
+ * Arguments:
+ *	fd: Descriptor del puerto serie.
+ *	baud: Velocidad en baudios.
+ *
+ * Return:
+ *	0 si se configura correctamente, -1 si falla.
+ */
 int configurar_puerto_serie(int fd, speed_t baud) {
   struct termios tty;
   memset(&tty, 0, sizeof(tty));
@@ -172,6 +219,18 @@ int configurar_puerto_serie(int fd, speed_t baud) {
   return 0;
 }
 
+/*----------------------------
+ * Function: enviar_comando_at
+ * ----------------------------
+ * Envía un comando AT y espera una respuesta válida.
+ *
+ * Arguments:
+ *	fd: Descriptor del puerto serie.
+ *	cmd: Comando AT a enviar.
+ *
+ * Return:
+ *	0 si hay respuesta OK, -1 si falla.
+ */
 int enviar_comando_at(int fd, const char *cmd) {
   char buffer[256];
   char resp_buffer[256];
@@ -221,6 +280,22 @@ int enviar_comando_at(int fd, const char *cmd) {
 // ---------------------------------------------------------------------
 // Construir y parsear paquetes binarios (original)
 // ---------------------------------------------------------------------
+/*----------------------------
+ * Function: construir_paquete
+ * ----------------------------
+ * Construye un paquete con encabezado, payload y CRC.
+ *
+ * Arguments:
+ *	pkt_id: Id del paquete.
+ *	total_pkts: Total de paquetes en la transmisión.
+ *	payload: Datos del paquete.
+ *	payload_len: Tamaño del payload.
+ *	out_packet: Buffer de salida para el paquete.
+ *	out_packet_len: Salida con el tamaño del paquete.
+ *
+ * Return:
+ *	0 si se construye correctamente, -1 si hay error.
+ */
 int construir_paquete(uint16_t pkt_id, uint16_t total_pkts,
                       const uint8_t *payload, uint16_t payload_len,
                       uint8_t *out_packet, uint16_t *out_packet_len) {
@@ -253,6 +328,22 @@ int construir_paquete(uint16_t pkt_id, uint16_t total_pkts,
   return 0;
 }
 
+/*----------------------------
+ * Function: parsear_paquete
+ * ----------------------------
+ * Valida y extrae campos de un paquete recibido.
+ *
+ * Arguments:
+ *	buf: Buffer con el paquete.
+ *	len: Longitud del buffer.
+ *	out_id: Salida con el id del paquete.
+ *	out_total: Salida con el total de paquetes.
+ *	out_payload: Salida con el payload.
+ *	out_payload_len: Salida con el tamaño del payload.
+ *
+ * Return:
+ *	0 si el paquete es válido, -1 si falla la validación.
+ */
 int parsear_paquete(const uint8_t *buf, int len, uint16_t *out_id,
                     uint16_t *out_total, uint8_t *out_payload,
                     uint16_t *out_payload_len) {
@@ -287,6 +378,17 @@ int parsear_paquete(const uint8_t *buf, int len, uint16_t *out_id,
 // ---------------------------------------------------------------------
 // Lectura no bloqueante del puerto para detectar ACK_CONN o paquetes
 // ---------------------------------------------------------------------
+/*----------------------------
+ * Function: leer_serial_no_bloqueante
+ * ----------------------------
+ * Lee el puerto serie y reconstruye el payload acumulado.
+ *
+ * Arguments:
+ *	fd: Descriptor del puerto serie.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 static void leer_serial_no_bloqueante(int fd) {
   char buf[512];
   memset(buf, 0, sizeof(buf));
@@ -480,6 +582,19 @@ static void leer_serial_no_bloqueante(int fd) {
 // ---------------------------------------------------------------------
 // Enviar en fragmentos binarios -> ASCII hex
 // ---------------------------------------------------------------------
+/*----------------------------
+ * Function: enviar_fragmentado
+ * ----------------------------
+ * Envía datos fragmentados usando el protocolo LoRa.
+ *
+ * Arguments:
+ *	fd: Descriptor del puerto serie.
+ *	data: Buffer de datos a enviar.
+ *	data_len: Tamaño del buffer.
+ *
+ * Return:
+ *	0 si finaliza el envío, -1 si falla.
+ */
 int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
   int tot_reenvios = 0;
   char msg[128];
@@ -592,6 +707,17 @@ int enviar_fragmentado(int fd, const uint8_t *data, size_t data_len) {
 // ---------------------------------------------------------------------
 // Enviar REQ_CONN y esperar ACK_CONN
 // ---------------------------------------------------------------------
+/*----------------------------
+ * Function: hacer_handshake_inicial
+ * ----------------------------
+ * Realiza el handshake REQ_CONN/ACK_CONN con el otro nodo.
+ *
+ * Arguments:
+ *	fd: Descriptor del puerto serie.
+ *
+ * Return:
+ *	0 si el handshake es exitoso, -1 si falla.
+ */
 int hacer_handshake_inicial(int fd) {
   ack_conn = 0;
   int intentos = 0;
@@ -626,6 +752,17 @@ int hacer_handshake_inicial(int fd) {
 // Leer entrada de sockets
 // ---------------------------------------------------------------------
 // Función para recibir mensajes de un cliente (identificado por sockfd)
+/*----------------------------
+ * Function: recibir_mensajes
+ * ----------------------------
+ * Lee mensajes del socket y los reenvía por LoRa.
+ *
+ * Arguments:
+ *	sockfd: Descriptor del socket TCP.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 void recibir_mensajes(int sockfd) {
   char buffer[BUFFER_SIZE];
 
@@ -739,6 +876,18 @@ void recibir_mensajes(int sockfd) {
 // ---------------------------------------------------------------------
 // MAIN
 // ---------------------------------------------------------------------
+/*----------------------------
+ * Function: main
+ * ----------------------------
+ * Configura el transceptor LoRa y el cliente TCP en Ubuntu.
+ *
+ * Arguments:
+ *	argc: Cantidad de argumentos.
+ *	argv: Arreglo de argumentos.
+ *
+ * Return:
+ *	0 si finaliza correctamente, 1 si ocurre un error.
+ */
 int main(int argc, char *argv[]) {
   const char *dev = "/dev/ttyUSB1";
   if (argc > 1) {

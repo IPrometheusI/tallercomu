@@ -39,6 +39,18 @@ pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static MYSQL *db = NULL;
 
 /* ---------- utilidades TIFF ---------- */
+/*----------------------------
+ * Function: file2buf
+ * ----------------------------
+ * Lee un archivo binario completo y lo retorna en memoria.
+ *
+ * Arguments:
+ *	p: Ruta del archivo a leer.
+ *	tam: Salida con el tamaño leído.
+ *
+ * Return:
+ *	Puntero al buffer o NULL si ocurre un error.
+ */
 unsigned char *file2buf(const char *p, long *tam) {
   FILE *fp = fopen(p, "rb");
   if (!fp) {
@@ -64,6 +76,17 @@ unsigned char *file2buf(const char *p, long *tam) {
 }
 /* ------------------------------------- */
 
+/*----------------------------
+ * Function: banner
+ * ----------------------------
+ * Imprime el estado actual de los clientes conectados.
+ *
+ * Arguments:
+ *	Ninguno.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 static void banner(void) {
   puts("\nEstado:");
   for (int i = 0; i < NUM_CLIENTES; i++) {
@@ -75,6 +98,17 @@ static void banner(void) {
 }
 
 /* ---------- signal SIGINT ---------- */
+/*----------------------------
+ * Function: sigint_srv
+ * ----------------------------
+ * Maneja SIGINT, notifica a clientes y termina el servidor.
+ *
+ * Arguments:
+ *	sig: Señal recibida.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 static void sigint_srv(int sig) {
   (void)sig;
   const char down[] = "SERVER_DOWN\n";
@@ -88,11 +122,34 @@ static void sigint_srv(int sig) {
 }
 
 /* ---------- enviar helper ---------- */
+/*----------------------------
+ * Function: safe_send
+ * ----------------------------
+ * Envía un mensaje de texto al socket indicado.
+ *
+ * Arguments:
+ *	fd: Descriptor del socket destino.
+ *	msg: Mensaje a enviar.
+ *
+ * Return:
+ *	No retorna valor.
+ */
 static void safe_send(int fd, const char *msg) {
   send(fd, msg, strlen(msg), 0);
 }
 
 /* ---------- hilo cliente ---------- */
+/*----------------------------
+ * Function: thr_client
+ * ----------------------------
+ * Atiende el flujo de un cliente (login, chat, TIFF y saldo).
+ *
+ * Arguments:
+ *	arg: Índice del cliente en la tabla global.
+ *
+ * Return:
+ *	Puntero NULL al finalizar el hilo.
+ */
 static void *thr_client(void *arg) {
   int idx = *(int *)arg;
   free(arg);
@@ -318,6 +375,17 @@ cerrar:
 }
 
 /* ---------- hilo consola ---------- */
+/*----------------------------
+ * Function: thr_console
+ * ----------------------------
+ * Lee comandos desde la consola del servidor y los reenvía.
+ *
+ * Arguments:
+ *	arg: No usado.
+ *
+ * Return:
+ *	Puntero NULL al finalizar el hilo.
+ */
 void *thr_console(void *arg) {
   (void)arg;
   char line[BUFFER_SIZE];
@@ -371,6 +439,17 @@ void *thr_console(void *arg) {
 }
 
 /* ---------- main ---------- */
+/*----------------------------
+ * Function: main
+ * ----------------------------
+ * Inicializa base de datos, socket de escucha y hilos del servidor.
+ *
+ * Arguments:
+ *	Ninguno.
+ *
+ * Return:
+ *	0 si finaliza normalmente, 1 si falla la conexión a DB.
+ */
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   signal(SIGINT, sigint_srv);

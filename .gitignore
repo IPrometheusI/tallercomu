@@ -34,6 +34,7 @@ logs/
 
 # Compilados
 *.o
+*.obj
 *.out
 *.exe
 a.out
@@ -51,3 +52,6 @@ vendor/
 # Sistema operativo
 .DS_Store
 Thumbs.db
+
+# Docs
+AGENTS.md

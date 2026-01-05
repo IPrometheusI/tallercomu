@@ -8,7 +8,7 @@ variables:
 .linux_template: &linux_template
   before_script:
     - apt-get update -y
-    - apt-get install -y --no-install-recommends build-essential pkg-config libmariadb-dev
+    - apt-get install -y --no-install-recommends build-essential pkg-config libmariadb-dev libmariadb-dev-compat
   script:
     - make -C source
     - make -C source clean

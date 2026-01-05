@@ -57,6 +57,9 @@ Utilidades LoRa:
 - Celular/Termux: `./cel`
 Si no se indica dispositivo, se usa `/dev/ttyUSB1`.
 
+## Licencia
+MIT. Ver `LICENSE`.
+
 ## Autores
 - Maickol A. Fernández Obando
 - Yerbis Vargas Morales

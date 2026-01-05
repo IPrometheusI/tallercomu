@@ -558,8 +558,7 @@ static void leer_serial_no_bloqueante(int fd) {
               char primerChar = tot_payload[0];
               printf("\n-------Reenviando al server--------\n");
 
-              //-------------------Reenvio al
-              //destinatario-----------------------
+              // ------------------- Reenvio al destinatario -------------------
 
               // printf("sockfd: %d\n", sockfd);
               send(sockfd, tot_payload, (size_t)payload_index, 0);

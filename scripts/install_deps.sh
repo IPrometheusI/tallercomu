@@ -114,6 +114,21 @@ install_termux() {
   fi
 }
 
+install_alpine() {
+  echo "Detectado: Alpine (apk)"
+  echo "Se instalarán: build-base, pkgconf, mariadb-connector-c-dev"
+  local apk_cmd="apk"
+  if require_cmd sudo; then
+    apk_cmd="sudo apk"
+  fi
+  if confirm "¿Continuar con apk?"; then
+    ${apk_cmd} add --no-cache build-base pkgconf mariadb-connector-c-dev
+  else
+    echo "Instalación cancelada."
+    return 1
+  fi
+}
+
 main() {
   print_header
   echo "Directorio del proyecto: ${ROOT_DIR}"
@@ -129,10 +144,12 @@ main() {
   fi
 
   if [[ "${uname_s}" == "Linux" ]]; then
-    if require_cmd apt-get; then
+    if require_cmd apk; then
+      install_alpine
+    elif require_cmd apt-get; then
       install_linux_apt
     else
-      echo "No se encontró apt-get. Este script solo soporta Debian/Ubuntu."
+      echo "No se detectó un gestor soportado (apk o apt-get)."
       return 1
     fi
   elif [[ "${uname_s}" == "Darwin" ]]; then

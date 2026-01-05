@@ -9,6 +9,54 @@ Este proyecto consiste en el desarrollo de una solución de telecomunicaciones p
 - Base de Datos: MariaDB
 - Comunicación: Protocolo UART mediante LoRA
 
+## Arquitectura general
+![Arquitectura general del sistema](Imagenes/sistema_general.png)
+
+## Instalación de dependencias
+Ejecuta el instalador interactivo (requiere `bash`):
+- Debian/Ubuntu: `bash scripts/install_deps.sh`
+- macOS: `bash scripts/install_deps.sh`
+- Windows: usa Git Bash/MSYS2/Cygwin o WSL y ejecuta `bash scripts/install_deps.sh`
+- Android (Termux): `bash scripts/install_deps.sh`
+
+Si el script no detecta tu entorno, instala manualmente:
+- Compilación: `gcc`/`clang`, `make`, `pkg-config`
+- MariaDB Connector/C (`mysql_config` en el PATH)
+
+## Configuración
+Hay una plantilla de variables en `.env.example`.
+Pasos sugeridos:
+1. `cp .env.example .env`
+2. Ajusta `DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, `DB_PORT`
+3. Ajusta `SERVER_IP` y `SERVER_PORT` si el cliente no está en localhost
+
+## Compilación
+Desde la carpeta `source/`:
+```
+make
+```
+Esto genera los binarios `server`, `cliente`, `pi`, `ubuntu` y `cel`.
+
+## Manual de uso
+Servidor y cliente (TCP):
+1. Inicia el servidor: `./server`
+2. En otra terminal, inicia el cliente: `./cliente`
+
+Comandos disponibles en el cliente:
+- `1` / `2`: login o registro
+- `/who`: ver clientes conectados
+- `/saldo`: consultar saldo
+- `/buy <monto>`: recargar saldo (ej: `/buy 10`)
+- `/dest <A|B|C>`: cambiar destino de mensajes
+- `send_tiff <dest> <archivo>`: enviar imagen TIFF (ej: `send_tiff B 2.tiff`)
+- `/exit`: salir
+
+Utilidades LoRa:
+- Raspberry (servidor LoRa): `./pi [dispositivo]`
+- Ubuntu (cliente LoRa): `./ubuntu [dispositivo]`
+- Celular/Termux: `./cel`
+Si no se indica dispositivo, se usa `/dev/ttyUSB1`.
+
 ## Autores
 - Maickol A. Fernández Obando
 - Yerbis Vargas Morales

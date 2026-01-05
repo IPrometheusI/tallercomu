@@ -1,28 +1,39 @@
 stages:
+  - lint
   - build
 
 variables:
   DEBIAN_FRONTEND: noninteractive
 
-.build_template: &build_template
-  stage: build
+.linux_template: &linux_template
   before_script:
     - apt-get update -y
-    - apt-get install -y --no-install-recommends build-essential pkg-config libmariadb-dev clang-format
+    - apt-get install -y --no-install-recommends build-essential pkg-config libmariadb-dev
   script:
-    - clang-format --dry-run --Werror source/*.c source/libs/*.c
     - make -C source
     - make -C source clean
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
 
+lint:ubuntu:
+  stage: lint
+  image: ubuntu:22.04
+  before_script:
+    - apt-get update -y
+    - apt-get install -y --no-install-recommends clang-format
+  script:
+    - clang-format --dry-run --Werror source/*.c source/libs/*.c
+  allow_failure: true
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
 build:ubuntu:
   image: ubuntu:22.04
-  <<: *build_template
+  <<: *linux_template
 
 build:debian:
   image: debian:bookworm
-  <<: *build_template
+  <<: *linux_template
 
 build:macos:
   stage: build

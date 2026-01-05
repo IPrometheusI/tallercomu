@@ -38,6 +38,11 @@ logs/
 *.out
 *.exe
 a.out
+source/cel
+source/cliente
+source/pi
+source/server
+source/ubuntu
 
 # Directorios de dependencias
 node_modules/

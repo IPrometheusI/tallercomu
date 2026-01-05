@@ -8,7 +8,7 @@ ENV_EXAMPLE="${ROOT_DIR}/.env.example"
 ENV_FILE="${ROOT_DIR}/.env"
 
 confirm() {
-  printf "%s [y/N]: " "$1"
+  printf "%s [y/N]: " "$1" >&2
   read -r reply
   case "$reply" in
     y|Y|yes|YES) return 0 ;;
@@ -20,7 +20,7 @@ prompt_default() {
   prompt_val="$1"
   def_val="$2"
   input_val=""
-  printf "%s [%s]: " "$prompt_val" "$def_val"
+  printf "%s [%s]: " "$prompt_val" "$def_val" >&2
   read -r input_val
   if [ -z "$input_val" ]; then
     printf "%s" "$def_val"

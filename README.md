@@ -14,7 +14,7 @@ con servidores Linux y base de datos MariaDB.
 </p>
 
 <p>
-  <img src="Imagenes/portada.svg" alt="Un celular y una Raspberry Pi sin Internet envían paquetes por LoRa a 490 MHz hasta un equipo Ubuntu, que los pasa al servidor y a MariaDB en AWS EC2" width="900">
+  <img src="Imagenes/portada.svg" alt="Un celular y una Raspberry Pi sin Internet intercambian texto e imágenes por LoRa a 490 MHz con un equipo Ubuntu, que se conecta al servidor en AWS EC2, a su base de datos MariaDB y a los clientes B y C" width="900">
 </p>
 
 </div>

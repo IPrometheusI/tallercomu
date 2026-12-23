@@ -30,10 +30,10 @@ require_cmd() {
 
 install_linux_apt() {
   echo "Detectado: Debian/Ubuntu (APT)"
-  echo "Se instalarán: build-essential, make, pkg-config, libmariadb-dev, nano"
+  echo "Se instalarán: build-essential, make, pkg-config, libmariadb-dev, nano, bash"
   if confirm "¿Continuar con apt-get?"; then
     sudo apt-get update
-    sudo apt-get install -y build-essential make pkg-config libmariadb-dev nano
+    sudo apt-get install -y build-essential make pkg-config libmariadb-dev nano bash
   else
     echo "Instalación cancelada."
     return 1
@@ -54,10 +54,11 @@ install_macos_brew() {
     return 1
   fi
 
-  echo "Se instalarán: mariadb-connector-c, nano, make (si falta)"
+  echo "Se instalarán: mariadb-connector-c, nano, bash, make (si falta)"
   if confirm "¿Continuar con brew?"; then
     brew install mariadb-connector-c
     brew install nano
+    brew install bash
     if ! require_cmd make; then
       brew install make
     fi
@@ -106,10 +107,10 @@ install_windows() {
 
 install_termux() {
   echo "Detectado: Android (Termux)"
-  echo "Se instalarán: clang, make, pkg-config, mariadb-connector-c, nano"
+  echo "Se instalarán: clang, make, pkg-config, mariadb-connector-c, nano, bash"
   if confirm "¿Continuar con pkg?"; then
     pkg update -y
-    pkg install -y clang make pkg-config mariadb-connector-c nano
+    pkg install -y clang make pkg-config mariadb-connector-c nano bash
   else
     echo "Instalación cancelada."
     return 1
@@ -118,13 +119,13 @@ install_termux() {
 
 install_alpine() {
   echo "Detectado: Alpine (apk)"
-  echo "Se instalarán: build-base, pkgconf, mariadb-connector-c-dev, nano"
+  echo "Se instalarán: build-base, pkgconf, mariadb-connector-c-dev, nano, bash"
   local apk_cmd="apk"
   if require_cmd sudo; then
     apk_cmd="sudo apk"
   fi
   if confirm "¿Continuar con apk?"; then
-    ${apk_cmd} add --no-cache build-base pkgconf mariadb-connector-c-dev nano
+    ${apk_cmd} add --no-cache build-base pkgconf mariadb-connector-c-dev nano bash
   else
     echo "Instalación cancelada."
     return 1

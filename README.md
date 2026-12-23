@@ -20,6 +20,15 @@ Este proyecto consiste en el desarrollo de una solución de telecomunicaciones p
 ## Arquitectura general
 ![Arquitectura general del sistema](Imagenes/sistema_general.png)
 
+## Implementación
+Montaje de prueba: una Raspberry Pi y una laptop, cada una conectada por UART a su propio módulo LoRa RYLR498.
+
+![Raspberry Pi y laptop conectadas a los módulos LoRa sobre una protoboard](Imagenes/implementacion_montaje.jpg)
+
+Transferencia en curso al 87 %: a la izquierda el emisor (`TX`) y a la derecha la Raspberry Pi (`RX`), que recibe paquetes de 100 bytes y valida el CRC de cada uno.
+
+![Terminales del emisor y del receptor durante la transferencia por LoRa](Imagenes/implementacion_transmision.jpg)
+
 ## Instalación de dependencias
 Ejecuta el instalador interactivo (requiere `bash`):
 - Debian/Ubuntu: `bash scripts/install_deps.sh`

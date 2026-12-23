@@ -1,12 +1,23 @@
+<div align="center">
+
 # Plataforma de Telecomunicaciones a la Medida
 
-<p align="center">
+Chat y envío de imágenes por radio LoRa para una zona remota sin Internet,
+con servidores Linux y base de datos MariaDB.
+
+<p>
   <img src="https://img.shields.io/badge/lenguaje-C-A8B9CC?logo=c&amp;logoColor=white" alt="C">
   <img src="https://img.shields.io/badge/plataforma-Linux-FCC624?logo=linux&amp;logoColor=black" alt="Linux">
   <img src="https://img.shields.io/badge/base%20de%20datos-MariaDB-003545?logo=mariadb&amp;logoColor=white" alt="MariaDB">
   <img src="https://img.shields.io/badge/comunicaci%C3%B3n-LoRa%20%2F%20UART-7B2CBF" alt="LoRa y UART">
   <img src="https://img.shields.io/badge/licencia-MIT-2EA44F" alt="Licencia MIT">
 </p>
+
+<p>
+  <img src="Imagenes/portada.svg" alt="Un celular y una Raspberry Pi sin Internet envían paquetes por LoRa a 490 MHz hasta un equipo Ubuntu, que los pasa al servidor y a MariaDB en AWS EC2" width="900">
+</p>
+
+</div>
 
 ## Descripción
 Este proyecto consiste en el desarrollo de una solución de telecomunicaciones para una zona remota sin acceso a Internet. Se implementa un sistema de chat y transmisión de imágenes a través de transceptores, utilizando servidores Linux y una base de datos MariaDB.
